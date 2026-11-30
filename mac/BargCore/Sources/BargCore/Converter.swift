@@ -136,7 +136,7 @@ public struct Converter: Sendable {
     public static func writeBook(pages: [OCRPage], to output: URL, title: String, author: String = "",
                                  coverPNG: Data? = nil) throws -> (blocks: [Block], title: String) {
         let blocks = Layout.analyze(pages)
-        let title = blocks.first { $0.kind == .title }?.text ?? title
+        let title = blocks.first { $0.kind == .title }?.plainText ?? title
         try EPUBWriter.write(blocks, to: output, title: title, author: author, coverPNG: coverPNG)
         return (blocks, title)
     }

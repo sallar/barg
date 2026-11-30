@@ -86,7 +86,7 @@ def split_chapters(blocks: list[Block]) -> list[tuple[str, list[Block]]]:
     if title:
         front = [b for b in rest if b.page == title[0].page]
         rest = [b for b in rest if b.page != title[0].page]
-        chapters.append((title[0].text, title + front))
+        chapters.append((title[0].plain_text, title + front))
     levels = {b.level for b in rest if b.kind == "heading"}
     # one file per chapter; with parts above chapters, parts and chapters both start a file
     split = 2 if {1, 2} <= levels else min(levels, default=0)
@@ -94,7 +94,7 @@ def split_chapters(blocks: list[Block]) -> list[tuple[str, list[Block]]]:
     for b in rest:
         starts_index = b.kind == "ref" and (prev is None or prev.kind != "ref")
         if (b.kind == "heading" and b.level <= split) or starts_index or prev is None:
-            chapters.append((b.text if b.kind == "heading" else "", []))
+            chapters.append((b.plain_text if b.kind == "heading" else "", []))
         chapters[-1][1].append(b)
         prev = b
     return chapters
@@ -150,7 +150,7 @@ def write_epub(blocks: list[Block], out: Path, title: str, author: str = "", cov
         spine.append(f'<itemref idref="c{i}"/>')
         if bs and bs[0].kind == "title":
             toc.append((top, name, label))
-        toc += [(b.level, f"{name}#{anchors[id(b)]}", b.text) for b in bs if b.kind == "heading"]
+        toc += [(b.level, f"{name}#{anchors[id(b)]}", b.plain_text) for b in bs if b.kind == "heading"]
 
     files["nav.xhtml"] = _xhtml(title, f'<nav epub:type="toc" id="toc"><h1>فهرست</h1>\n{_nav(toc)}\n</nav>', lang)
     creator = f"<dc:creator>{escape(author)}</dc:creator>" if author else ""

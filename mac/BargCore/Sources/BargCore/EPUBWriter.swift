@@ -61,7 +61,7 @@ enum EPUBWriter {
             manifest.append(#"<item id="c\#(i)" href="\#(name)" media-type="application/xhtml+xml"/>"#)
             spine.append(#"<itemref idref="c\#(i)"/>"#)
             if isTitlePage { toc.append((top, name, chapter.label)) }
-            toc += chapter.blocks.filter { blocks[$0].kind == .heading }.map { (blocks[$0].level, "\(name)#\(anchors[$0]!)", blocks[$0].text) }
+            toc += chapter.blocks.filter { blocks[$0].kind == .heading }.map { (blocks[$0].level, "\(name)#\(anchors[$0]!)", blocks[$0].plainText) }
         }
         files.append(("nav.xhtml", Data(xhtml(title, "<nav epub:type=\"toc\" id=\"toc\"><h1>فهرست</h1>\n\(nav(toc))\n</nav>", language).utf8)))
 
@@ -107,7 +107,7 @@ enum EPUBWriter {
         var rest = blocks.indices.filter { blocks[$0].kind != .title }
         if let title = blocks.indices.first(where: { blocks[$0].kind == .title }) {
             let page = blocks[title].page
-            chapters.append((blocks[title].text, [title] + rest.filter { blocks[$0].page == page }))
+            chapters.append((blocks[title].plainText, [title] + rest.filter { blocks[$0].page == page }))
             rest = rest.filter { blocks[$0].page != page }
         }
         let levels = Set(rest.filter { blocks[$0].kind == .heading }.map { blocks[$0].level })
@@ -118,7 +118,7 @@ enum EPUBWriter {
             let b = blocks[i]
             let startsIndex = b.kind == .ref && previous?.kind != .ref
             if (b.kind == .heading && b.level <= split) || startsIndex || previous == nil {
-                chapters.append((b.kind == .heading ? b.text : "", []))
+                chapters.append((b.kind == .heading ? b.plainText : "", []))
             }
             chapters[chapters.count - 1].blocks.append(i)
             previous = b

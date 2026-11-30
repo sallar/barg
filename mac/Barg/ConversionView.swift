@@ -394,7 +394,7 @@ private struct ResultView: View {
     }
 
     private var headings: [Heading] {
-        result.blocks.enumerated().filter { $0.element.kind == .heading }.map { Heading(id: $0.offset, level: $0.element.level, text: $0.element.text) }
+        result.blocks.enumerated().filter { $0.element.kind == .heading }.map { Heading(id: $0.offset, level: $0.element.level, text: $0.element.plainText) }
     }
 
     private func openInBooks() {

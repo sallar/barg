@@ -43,7 +43,7 @@ def main() -> None:
             [{"page": c["page"] + 1, "old": c["old"], "new": c["new"]} for c in changes],
             ensure_ascii=False, indent=1), encoding="utf-8")
     blocks = analyze(ocr)
-    title = a.title or next((b.text for b in blocks if b.kind == "title"), a.pdf.stem)
+    title = a.title or next((b.plain_text for b in blocks if b.kind == "title"), a.pdf.stem)
 
     cover = None
     if not a.no_cover:

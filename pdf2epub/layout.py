@@ -79,6 +79,11 @@ class Block:
     lines: list[Line] = field(default_factory=list, repr=False)
     note: str = ""            # for "note": its id, which the text's NOTE_REF markers point to
 
+    @property
+    def plain_text(self) -> str:
+        """The text without note links, for labels (table of contents, titles)."""
+        return " ".join(NOTE_REF.sub("", self.text).split())
+
 
 def clean_text(t: str) -> str:
     t = KASHIDA.sub("", t.translate(ARABIC_TO_PERSIAN))  # the reader marks long kashidas as "_"

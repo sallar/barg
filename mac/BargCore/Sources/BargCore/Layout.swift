@@ -15,6 +15,12 @@ public struct Block: Sendable, Encodable {
     var lines: [LayoutLine]
     var note = ""  // a note's id, which the text's note references point to
 
+    /// The text without note references, for labels (table of contents, titles, the app's contents list).
+    public var plainText: String {
+        Layout.noteRef.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
     /// The prototype's `--dump-layout` shape, with 1-based page numbers.
     public func encode(to encoder: Encoder) throws {
         enum Key: String, CodingKey { case kind, level, page, text }
