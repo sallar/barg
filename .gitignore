@@ -11,3 +11,5 @@ eval/
 .*.correct-*.json
 *.corrections.json
 .DS_Store
+tools/vision_ocr
+.*.marks-*.json

@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
 
-from .layout import Block
+from .layout import NOTE_REF, PERSIAN_DIGITS, Block
 
 CSS = """\
 @namespace epub "http://www.idpf.org/2007/ops";
@@ -23,6 +23,9 @@ h2 { font-size: 1.3em; }
 h1 + p, h2 + p, h3 + p, p.center + p { text-indent: 0; }
 p.center { text-align: center; text-indent: 0; margin: 0.6em 0; }
 p.ref { text-align: start; text-indent: 0; font-size: 0.9em; line-height: 1.6; }
+a.noteref { text-decoration: none; font-size: 0.75em; vertical-align: super; line-height: 0; }
+aside.note, p.note { font-size: 0.85em; line-height: 1.6; text-indent: 0; margin: 0.3em 0; }
+aside.note p { text-indent: 0; margin: 0; }
 .title-page { text-align: center; margin-top: 30%; }
 .title-page h1 { font-size: 2em; }
 img.cover { display: block; max-width: 100%; max-height: 100%; margin: 0 auto; }
@@ -41,10 +44,29 @@ def _xhtml(title: str, body: str, lang: str = "fa") -> str:
 """
 
 
-def _render(blocks: list[Block], anchors: dict[int, str]) -> str:
+def _note_number(note_id: str) -> str:
+    return note_id.rsplit("-", 1)[1].translate(PERSIAN_DIGITS)
+
+
+def _render(blocks: list[Block], anchors: dict[int, str], note_files: dict[str, str], referenced: set[str],
+            this_file: str) -> str:
+    def text(b: Block) -> str:
+        def link(m):
+            nid = m.group(1)
+            href = f"#{nid}" if note_files.get(nid) == this_file else f"{note_files.get(nid, '')}#{nid}"
+            return f'<a class="noteref" epub:type="noteref" href="{href}" id="ref-{nid}">{_note_number(nid)}</a>'
+        return NOTE_REF.sub(link, escape(b.text))
+
     out = []
     for b in blocks:
-        t = escape(b.text)
+        t = text(b)
+        if b.kind == "note":
+            label = f"{_note_number(b.note)}. {t}"
+            if b.note in referenced:  # shown as a pop-up by readers that support EPUB footnotes
+                out.append(f'<aside class="note" epub:type="footnote" id="{b.note}"><p dir="auto">{label}</p></aside>')
+            else:  # no marker found in the text: keep the note visible where it was
+                out.append(f'<p class="note" dir="auto" id="{b.note}">{label}</p>')
+            continue
         if b.kind == "title":
             out.append(f"<h1>{t}</h1>")
         elif b.kind == "heading":
@@ -115,9 +137,12 @@ def write_epub(blocks: list[Block], out: Path, title: str, author: str = "", cov
         manifest += ['<item id="cover-image" href="cover.png" media-type="image/png" properties="cover-image"/>',
                      '<item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/>']
         spine.append('<itemref idref="cover"/>')
+    names = [f"chapter{i:03d}.xhtml" for i in range(1, len(chapters) + 1)]
+    note_files = {b.note: name for name, (_, bs) in zip(names, chapters) for b in bs if b.kind == "note"}
+    referenced = {m.group(1) for b in blocks if b.kind != "note" for m in NOTE_REF.finditer(b.text)}
     for i, (label, bs) in enumerate(chapters, 1):
-        name = f"chapter{i:03d}.xhtml"
-        body = _render(bs, anchors)
+        name = names[i - 1]
+        body = _render(bs, anchors, note_files, referenced, name)
         if bs and bs[0].kind == "title":
             body = f'<section class="title-page" epub:type="titlepage">\n{body}\n</section>'
         files[name] = _xhtml(label or title, body, lang)

@@ -15,6 +15,7 @@ from pathlib import Path
 from .epub import write_epub
 from .layout import analyze
 from .ocr import ocr_pdf, render_pages
+from .pipeline import clean
 
 
 def main() -> None:
@@ -33,14 +34,14 @@ def main() -> None:
 
     start = time.time()
     ocr = ocr_pdf(a.pdf, dpi=a.dpi, fast=a.fast)
-    if not a.no_correct:
-        from .correct import correct
-        changes = correct(ocr, a.pdf)
-        print(f"spelling: {len(changes)} words corrected", file=sys.stderr)
-        if a.dump_layout:
-            (a.out or a.pdf.with_suffix(".epub")).with_suffix(".corrections.json").write_text(json.dumps(
-                [{k: c[k] for k in ("page", "old", "new")} | {"page": c["page"] + 1} for c in changes],
-                ensure_ascii=False, indent=1), encoding="utf-8")
+    stats = clean(ocr, a.pdf, spelling=not a.no_correct)
+    changes = stats["corrections"]
+    print(f"cleanup: {stats['junk']} stamp/handwriting lines dropped, {stats['markers']} note markers found, "
+          f"{stats['latin']} Latin lines re-read, {len(changes)} words corrected", file=sys.stderr)
+    if a.dump_layout and changes:
+        (a.out or a.pdf.with_suffix(".epub")).with_suffix(".corrections.json").write_text(json.dumps(
+            [{"page": c["page"] + 1, "old": c["old"], "new": c["new"]} for c in changes],
+            ensure_ascii=False, indent=1), encoding="utf-8")
     blocks = analyze(ocr)
     title = a.title or next((b.text for b in blocks if b.kind == "title"), a.pdf.stem)
 

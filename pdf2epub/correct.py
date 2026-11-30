@@ -133,6 +133,29 @@ class Reader:
         return _ctc_logprob(lp, [self.ids[c] for c in visual])
 
 
+JUNK_CONF = 0.85     # stamps, seals, handwriting: read with low confidence ...
+JUNK_KNOWN = 0.5     # ... and mostly not words
+
+
+def drop_junk(ocr: dict) -> int:
+    """Removes lines that are stamps, library seals or handwriting rather than
+    printed text: low OCR confidence and mostly unknown words. Returns how many."""
+    book = Counter(w for p in ocr["pages"] for l in p["lines"] if l["confidence"] >= 0.95 for w in WORD.findall(l["text"]))
+    lex = Lexicon(book)
+    dropped = 0
+    for p in ocr["pages"]:
+        keep = []
+        for l in p["lines"]:
+            words = [w for w in WORD.findall(l["text"]) if len(w) > 1]
+            known = sum(lex.known(w) for w in words) / len(words) if words else 0
+            if l["confidence"] < JUNK_CONF and known < JUNK_KNOWN:
+                dropped += 1
+            else:
+                keep.append(l)
+        p["lines"] = keep
+    return dropped
+
+
 def correct(ocr: dict, pdf_path: Path) -> list[dict]:
     """Corrects `ocr` in place (cached next to the PDF); returns the changes."""
     key = hashlib.sha256(json.dumps(ocr["pages"], ensure_ascii=False).encode()).hexdigest()[:16]

@@ -3,7 +3,11 @@
 Rules, all relative to the body text's line height so they work at any DPI:
 
 - Running headers/footers: lines near the top/bottom edge that repeat across
-  pages (ignoring digits), and lone page numbers there, are dropped.
+  pages (ignoring digits), short numbered lines set apart there («مقدمه ۵»),
+  and lone page numbers, are dropped.
+- Footnotes: numbered lines at the foot of a page, set smaller or apart from
+  the text, become notes; their markers in the text («است.۱», or the marker
+  character the OCR step leaves where it erased a superscript) become links.
 - Headings: lines clearly taller than body text, not full width.
 - Title page: a first page with no body text; its tallest line is the title.
 - Paragraphs (right-to-left): a new paragraph starts when a line is indented
@@ -38,6 +42,13 @@ LABEL = re.compile(r"^\s*(قسمت|بخش|دفتر|جلد|فصل|باب|گفتا
 LABEL_ONLY = re.compile(r"^\s*(قسمت|بخش|دفتر|جلد|فصل|باب|گفتار)[\s‌]*\S+(\s+\S+)?\s*$")  # «فصل اول», «فصل‌سوم»
 KASHIDA = re.compile(r"(?<=\S)[_ـ]+(?=\S)|[_ـ]{2,}")
 REF_LINES = 0.5        # a page where this share of lines ends in a page number is a TOC or index page
+HEADER_REPEAT = 3      # an edge line repeated on this many pages is a running header, whatever the book's length
+NOTE_H = 0.85          # footnote lines are set at most this x the page's text line height ...
+NOTE_START = re.compile(r"^\s*([0-9۰-۹]{1,2})\s*[.\-)–]\s*")  # ... or start with «۱.» / «1.»
+NOTE_SPLIT = re.compile(r"(?:^|(?<=\s)|(?<=[^\s0-9۰-۹]))([0-9۰-۹]{1,2})\s*[.,\-)–]\s+")
+SUPERSCRIPT = "\ue000"  # left by the OCR step where it erased a superscript note marker
+NOTE_REF = re.compile("\ue001([^\ue002]+)\ue002")  # a link to a note, as layout writes it into block text
+PERSIAN_DIGITS = str.maketrans("0123456789٠١٢٣٤٥٦٧٨٩", "۰۱۲۳۴۵۶۷۸۹۰۱۲۳۴۵۶۷۸۹")
 ARABIC_TO_PERSIAN = str.maketrans({"ي": "ی", "ى": "ی", "ك": "ک", **{chr(0x660 + i): chr(0x6F0 + i) for i in range(10)}})
 
 
@@ -61,11 +72,12 @@ class Line:
 
 @dataclass
 class Block:
-    kind: str                 # "title" | "heading" | "p" | "center" | "ref" (index/TOC line)
+    kind: str                 # "title" | "heading" | "p" | "center" | "ref" (index/TOC line) | "note"
     text: str
     page: int
-    level: int = 0            # 1 or 2 for headings
+    level: int = 0            # 1-3 for headings
     lines: list[Line] = field(default_factory=list, repr=False)
+    note: str = ""            # for "note": its id, which the text's NOTE_REF markers point to
 
 
 def clean_text(t: str) -> str:
@@ -83,17 +95,122 @@ def _drop_headers_footers(pages: list[list[Line]], sizes: list[tuple[int, int]])
         H = sizes[l.page][1]
         return l.cy < EDGE * H or l.cy > (1 - EDGE) * H
 
+    def set_apart(l: Line) -> bool:  # a clear gap between it and the nearest text line
+        p = pages[l.page]
+        i = p.index(l)
+        near = [o for o in (p[i - 1] if i else None, p[i + 1] if i + 1 < len(p) else None) if o]
+        gap = min((max(o.y0 - l.y1, l.y0 - o.y1) for o in near), default=1e9)
+        return gap > 0.5 * l.h
+
     edge = [l for p in pages for l in p if at_edge(l)]
     key = lambda l: DIGITS.sub("", l.text).replace(" ", "")
-    need = max(2, REPEAT * len(pages))
+    need = min(max(2, REPEAT * len(pages)), HEADER_REPEAT)
     drop = set()
     for l in edge:
         k = key(l)
+        numbered = bool(DIGITS.search(l.text.split()[0] + l.text.split()[-1]))
         if not k:  # a lone page number
             drop.add(id(l))
         elif sum(1 for o in edge if o.page != l.page and fuzz.ratio(k, key(o)) >= 85) + 1 >= need:
             drop.add(id(l))
+        elif numbered and len(l.text.split()) <= 6 and set_apart(l):  # «مقدمه ۵», «۱۲ فصل دوم»
+            drop.add(id(l))
     return [[l for l in p if id(l) not in drop] for p in pages]
+
+
+def _split_notes(pages: list[list[Line]]) -> tuple[list[list[Line]], dict[int, list[Block]]]:
+    """Move each page's footnote lines out of the text: from the bottom up,
+    lines that are set small or start with a note number, as long as one of
+    them starts with a number. Returns the pages without them, and the notes."""
+    notes: dict[int, list[Block]] = {}
+    out = []
+    for i, p in enumerate(pages):
+        hs = sorted(l.h for l in p)
+        ph = hs[len(hs) // 2] if hs else 0
+        zone = []
+        for l in reversed(p):
+            if l.h <= NOTE_H * ph or NOTE_START.match(l.text):
+                zone.insert(0, l)
+            else:
+                break
+        if not zone or not any(NOTE_START.match(l.text) for l in zone) or len(zone) > len(p) // 2:
+            out.append(p)
+            continue
+        zone = zone[next(k for k, l in enumerate(zone) if NOTE_START.match(l.text)):]  # drop leading non-note lines
+        out.append(p[: len(p) - len(zone)])
+        items: list[Block] = []
+        expected = 1
+        for l in zone:
+            # a line can hold several notes («1. Johan ...  2. Berlinische ...»): split at the next expected numbers
+            pos, cuts = 0, []
+            for m in NOTE_SPLIT.finditer(l.text):
+                n = int(m.group(1).translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789")))
+                # the next note number, or a later one when the OCR lost one («zöllnr2,» hides «2.»)
+                if expected <= n <= expected + 2 or (not items and not cuts and m.start() == 0):
+                    cuts.append((m.start(), m.end(), n)); expected = n + 1
+            if not cuts:
+                if items:
+                    items[-1].text += " " + l.text.replace(SUPERSCRIPT, ""); items[-1].lines.append(l)
+                continue
+            if cuts[0][0] > 0 and items:
+                items[-1].text += " " + l.text[: cuts[0][0]].strip()
+            for k, (a, b, n) in enumerate(cuts):
+                end = cuts[k + 1][0] if k + 1 < len(cuts) else len(l.text)
+                items.append(Block("note", l.text[b:end].replace(SUPERSCRIPT, "").strip(), i, level=n, lines=[l],
+                                   note=f"n{i + 1}-{n}"))
+        notes[i] = items
+    return out, notes
+
+
+def _link_notes(blocks: list[Block], notes: dict[int, list[Block]]) -> None:
+    """Turn note markers in the text into links: the OCR step's superscript
+    marker, or a note number glued to the end of a word («است.۱»). Markers are
+    matched to the page's notes in order."""
+    next_note: dict[int, int] = {}
+    for b in blocks:
+        if b.kind in ("p", "heading", "center"):
+            b.text = " ".join(_mark(" ".join(l.text for l in lines), notes.get(page, []), page, next_note)
+                              for page, lines in _by_page(b.lines))
+
+
+def _by_page(lines: list[Line]):
+    out: list[tuple[int, list[Line]]] = []
+    for l in lines:
+        if out and out[-1][0] == l.page:
+            out[-1][1].append(l)
+        else:
+            out.append((l.page, [l]))
+    return out
+
+
+def _mark(text: str, page_notes: list[Block], page: int, next_note: dict[int, int]) -> str:
+    def ref(n_index: int) -> str:
+        return f"\ue001{page_notes[n_index].note}\ue002"
+
+    out, k = [], next_note.get(page, 0)
+    i = 0
+    while i < len(text):
+        c = text[i]
+        if c == SUPERSCRIPT:
+            if k < len(page_notes):
+                out.append(ref(k))
+                # the same number also read as a digit next to the mark («است⟦*⟧.۱»): drop it
+                m = re.match(r"([.،]?)([0-9۰-۹]{1,2})(?=\s|$)", text[i + 1:])
+                if m and int(m.group(2).translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789"))) == page_notes[k].level:
+                    out.append(m.group(1)); i += len(m.group())
+                k += 1
+            i += 1
+            continue
+        m = re.match(r"[0-9۰-۹]{1,2}(?=\s|$|[»«.،:؛)])", text[i:])
+        if m and i and not text[i - 1].isspace() and not text[i - 1].isdigit() and k < len(page_notes):
+            n = int(m.group().translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789")))
+            if n == page_notes[k].level:
+                out.append(ref(k)); k += 1; i += len(m.group())
+                continue
+        out.append(c)
+        i += 1
+    next_note[page] = k
+    return "".join(out).replace(SUPERSCRIPT, "")
 
 
 def _margins(pages: list[list[Line]], body_h: float) -> list[tuple[float, float]]:
@@ -117,7 +234,7 @@ def _margins(pages: list[list[Line]], body_h: float) -> list[tuple[float, float]
 
 def analyze(ocr: dict) -> list[Block]:
     sizes = [(p["width"], p["height"]) for p in ocr["pages"]]
-    pages = _drop_headers_footers(_lines(ocr), sizes)
+    pages, notes = _split_notes(_drop_headers_footers(_lines(ocr), sizes))
     all_lines = [l for p in pages for l in p]
     if not all_lines:
         return []
@@ -125,6 +242,12 @@ def analyze(ocr: dict) -> list[Block]:
     pitches = [b.y0 - a.y0 for p in pages for a, b in zip(p, p[1:]) if 0 < b.y0 - a.y0 < 4 * body_h]
     pitch = median(pitches) if pitches else 2 * body_h
     margins = _margins(pages, body_h)
+    # the page's own text line height and line gap: scans vary from page to page
+    page_h = [median(l.h for l in p) if p else body_h for p in pages]
+    page_gap = []
+    for p in pages:
+        gaps = [b.y0 - a.y1 for a, b in zip(p, p[1:]) if 0 <= b.y0 - a.y1 < 2 * body_h]
+        page_gap.append(max(median(gaps), 1.0) if gaps else pitch - body_h)
 
     def is_heading(l: Line) -> bool:
         left, right = margins[l.page]
@@ -143,6 +266,7 @@ def analyze(ocr: dict) -> list[Block]:
 
     blocks: list[Block] = []
     prev: Line | None = None
+    wide_before: dict[int, bool] = {}  # line id -> it starts a block after a wide gap
     for p in pages:
         for l in p:
             if l.page in ref_pages:
@@ -168,20 +292,28 @@ def analyze(ocr: dict) -> list[Block]:
                 continue
             new = (
                 prev is None
-                or right - l.x1 > INDENT * body_h
+                or right - l.x1 > INDENT * page_h[l.page]
                 # a short line ends a paragraph only if it also ends a sentence
                 # (a long kashida can make a mid-paragraph line look short)
-                or (prev.x0 - margins[prev.page][0] > SHORT * body_h and prev.text.rstrip()[-1:] in SENTENCE_END)
+                or (prev.x0 - margins[prev.page][0] > SHORT * page_h[prev.page] and prev.text.rstrip()[-1:] in SENTENCE_END)
                 or (prev.page == l.page and l.y0 - prev.y0 > GAP * pitch)
+                # a short one-line block that began after a wide gap is probably a
+                # heading set at text size: don't run the next line into it
+                or (blocks[-1].kind == "p" and len(blocks[-1].lines) == 1 and wide_before.get(id(prev), False)
+                    and prev.x0 - margins[prev.page][0] > SHORT * page_h[prev.page]
+                    and prev.text.rstrip()[-1:] not in SENTENCE_END)
             )
             if new:
                 blocks.append(Block("p", l.text, l.page, lines=[l]))
+                wide_before[id(l)] = prev is not None and prev.page == l.page and l.y0 - prev.y1 > 4 * page_gap[l.page]
             else:
                 blocks[-1].text += " " + l.text; blocks[-1].lines.append(l)
             prev = l
 
-    _find_subheadings(blocks, body_h, pitch)
+    _find_subheadings(blocks, body_h, pitch, page_gap)
     blocks = _structure(blocks)
+    _link_notes(blocks, notes)
+    blocks = _place_notes(blocks, notes)
 
     # Title page: the first page has a heading and only a few lines; its
     # tallest line is the title, the rest (author, dedication) stay centered.
@@ -216,11 +348,30 @@ def _structure(blocks: list[Block]) -> list[Block]:
     return out
 
 
-def _find_subheadings(blocks: list[Block], body_h: float, pitch: float) -> None:
+def _place_notes(blocks: list[Block], notes: dict[int, list[Block]]) -> list[Block]:
+    """Each page's notes go right after the last block that has a line on that page."""
+    last_block = {}
+    for k, b in enumerate(blocks):
+        for l in b.lines:
+            last_block[l.page] = k
+    after: dict[int, list[Block]] = {}
+    for page, items in notes.items():
+        after.setdefault(last_block.get(page, len(blocks) - 1), []).extend(items)
+    out: list[Block] = []
+    for k, b in enumerate(blocks):
+        out.append(b)
+        out += after.get(k, [])
+    return out
+
+
+def _find_subheadings(blocks: list[Block], body_h: float, pitch: float, page_gap: list[float]) -> None:
     """Section headings set barely larger than body text: a one-line block that
-    doesn't end a sentence, with extra space above and below it."""
+    doesn't end a sentence, with extra space above and below it. A heading set
+    bold at text size counts too when the space around it is clearly larger."""
     for i, b in enumerate(blocks):
         if b.kind not in ("p", "center") or len(b.lines) != 1 or b.text.rstrip()[-1:] in SENTENCE_END:
+            continue
+        if DIGITS.match(b.text.lstrip()[:1]):  # «۲۸ نوامبر»: a date or a table cell, not a heading
             continue
         l = b.lines[0]
         if b.kind == "center":  # a centered, slightly larger line that isn't a sentence
@@ -232,4 +383,11 @@ def _find_subheadings(blocks: list[Block], body_h: float, pitch: float) -> None:
         space_above = before is None or before.page != l.page or l.y0 - before.y1 > SUB_GAP * (pitch - body_h)
         space_below = after is not None and after.page == l.page and after.y0 - l.y1 > SUB_GAP * (pitch - body_h)
         if space_above and space_below and l.h >= SUB_H * body_h:
+            b.kind, b.level = "heading", 3
+            continue
+        g = page_gap[l.page]
+        wide_above = before is not None and before.page == l.page and l.y0 - before.y1 > 4 * g
+        wide_below = after is not None and after.page == l.page and after.y0 - l.y1 > 1.5 * g
+        short = len(b.text.split()) <= 10
+        if wide_above and wide_below and short:
             b.kind, b.level = "heading", 3
