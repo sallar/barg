@@ -1,8 +1,12 @@
-# pdf2epub (prototype)
+# pdf2epub and Barg
 
 Turns a Persian PDF, scanned or digital, into a reflowable right-to-left EPUB
 using the [Bina 0.4 Microscopy](https://huggingface.co/Reza2kn/Bina-0.4-Microscopy)
-OCR model. Everything runs locally on the CPU.
+OCR model. Everything runs locally.
+
+- **Barg** (`mac/`) is the native Mac app for readers. See [Mac app](#mac-app-barg).
+- **pdf2epub** (`pdf2epub/`) is the Python prototype. It is the reference
+  implementation and the test oracle for the app.
 
 ```
 PDF ─► render pages (pypdfium2, 200 dpi)
@@ -16,7 +20,184 @@ PDF ─► render pages (pypdfium2, 200 dpi)
                one file per chapter, nested table of contents, first page as cover
 ```
 
-## Setup
+## Mac app: Barg
+
+Barg («برگ», leaf or page) does what the prototype does in a native SwiftUI app.
+You drop or open a PDF and see each page being read and spell-checked; you can
+cancel at any point. The EPUB is saved next to the PDF and opens in Books.
+You can also open a PDF with Barg from Finder or drop one on its Dock icon.
+
+- **Requires** macOS 15 or later on Apple Silicon.
+- **First run:** Barg explains what it will download (Bina 0.4 Microscopy in
+  Core ML form, by Reza2kn, 19.5 MB, CC BY-NC 4.0) and downloads nothing until
+  you accept the licence. It fetches the model from the author's
+  [Core ML repository](https://huggingface.co/Reza2kn/Bina-0.4-Microscopy-CoreML)
+  at a pinned commit (`8ec2dce`), checks every file's SHA-256, and keeps it in
+  `~/Library/Application Support/Barg/Models`. Barg only downloads Core ML
+  packages and the vocabulary, never Python code or pickles. The files are
+  checked again at every launch. Settings can check them, show them in Finder
+  or delete them, and Barg then asks again before downloading.
+- **Spelling check** is on by default and can be turned off in Settings. The
+  wordfreq Persian word list ships inside the app.
+
+### Build and release
+
+```bash
+open mac/Barg.xcodeproj                      # Xcode 27; scheme "Barg"
+(cd mac/BargCore && swift test)              # unit tests against the prototype's outputs
+mac/Scripts/build-release.sh                 # signed, notarized tester zip in mac/build/
+ADHOC=1 mac/Scripts/build-release.sh         # ad-hoc signed zip, for anyone without the team
+```
+
+Signing uses Xcode's automatic signing with your Apple team, with hardened
+runtime on. The team ID stays out of the repository. Set it up once:
+
+```bash
+cp mac/Config/Signing.local.xcconfig.example mac/Config/Signing.local.xcconfig
+# then replace YOUR_TEAM_ID in it (Xcode → Settings → Accounts)
+```
+
+Without that file, or `BARG_TEAM_ID` in the environment, the project builds
+ad hoc. The app is not sandboxed. A
+sandboxed app could read the dropped PDF but not write the EPUB beside it,
+and the model would move into a container that `barg-cli` can't share.
+
+`build-release.sh` takes these steps:
+
+1. `xcodebuild archive -allowProvisioningUpdates` (arm64).
+2. `xcodebuild -exportArchive` with export options the script writes for your
+   team (`method` developer-id, `signingStyle` automatic, `destination` upload).
+   Xcode signs with the team's cloud-managed Developer ID certificate and
+   sends the app to Apple's notary service through the Xcode account, so no
+   app-specific password is needed.
+3. `xcodebuild -exportNotarizedApp`, retried every 30 s until notarization
+   finishes, gives the stapled app.
+4. `stapler validate`, `spctl --assess` and `codesign --verify --deep --strict`,
+   then a zip made with `ditto`.
+
+This needs the team signed in under Xcode → Settings → Accounts, as Account
+Holder or as an Admin with access to cloud-managed Developer ID certificates.
+
+Verified end to end on 2026-11-30. The script produced `Barg-0.1.0.zip`
+(arm64, hardened runtime), signed with the team's Developer ID Application
+certificate. Notarization was ready on the first retry. `stapler validate`
+and `codesign --verify --deep --strict` pass. Unzipped and marked as
+downloaded (quarantined), the app is accepted by `spctl` as "Notarized
+Developer ID". The ad-hoc build works too.
+
+### For testers
+
+The notarized zip opens normally: unzip it, move `Barg.app` to Applications
+and open it. Only an ad-hoc build (`ADHOC=1`) is blocked the first time:
+
+1. Unzip `Barg-0.1.0.zip` and move `Barg.app` to Applications.
+2. Open it. macOS says it can't verify the app. Click **Done**.
+3. Open **System Settings → Privacy & Security**, scroll to *Security*, and
+   click **Open Anyway** next to "Barg was blocked". Confirm with your password,
+   then click **Open**.
+
+Since macOS 15, right-click → Open no longer skips this check, so step 3 is
+needed. In Terminal, `xattr -dr com.apple.quarantine /Applications/Barg.app`
+does the same.
+
+The pipeline lives in a Swift package, `mac/BargCore`, which the app links to.
+It has one file per stage of the prototype:
+
+| Stage | Python | Swift |
+|---|---|---|
+| Page rendering, 200 dpi | `ocr.py` (PDFium) | `PageImage.swift` (CoreGraphics) |
+| Line detection, both detectors, router | the model's `microscopy.py` | `LineDetection.swift`, `PageOCR.swift` |
+| `extend_left`, `merge_rows`, reading order | `ocr.py` | `ReadingOrder.swift` |
+| Line crops, CTC decoding and scoring | the model's `microscopy.py`, `correct.py` | `LineReader.swift` |
+| Visual → logical order | the model's `bina_rtl.py` | `VisualOrder.swift` |
+| Stamps, seals and handwriting dropped | `correct.py` (`drop_junk`) | `SpellingCheck.swift` (`dropJunk`) |
+| Superscript note markers | `marks.py` | `NoteMarkers.swift` |
+| Latin lines re-read with Vision | `latin.py`, `tools/vision_ocr.swift` | `LatinLines.swift` (Vision called directly) |
+| Spelling check | `correct.py` | `SpellingCheck.swift` |
+| Layout, footnotes | `layout.py` | `Layout.swift`, `LayoutNotes.swift` |
+| EPUB, footnote pop-ups | `epub.py` | `EPUBWriter.swift`, `ZipArchive.swift` |
+
+The steps after OCR run in the prototype's order (`pipeline.py`): junk filter,
+note markers, Latin lines, spelling check. Barg reads each line's
+superscripts while the page image is still in memory, and merges them after
+the junk filter. This gives the same result as the prototype's separate pass.
+
+Detectors run on the GPU and the reader on the CPU, as the Core ML model card
+recommends. Up to 8 pages are processed at once.
+
+`barg-cli` runs the same pipeline from the command line, for comparing with
+the prototype:
+
+```bash
+cd mac/BargCore && swift build -c release
+.build/release/barg-cli install-model --accept-license
+.build/release/barg-cli convert book.pdf -o book.epub --dump   # also writes .ocr/.layout/.corrections.json
+.build/release/barg-cli layout prototype.ocr.json -o out.epub   # layout + EPUB from the prototype's OCR
+.build/release/barg-cli clean prototype.ocr.json book.pdf -o out.json  # the clean-up steps on the prototype's OCR
+.build/release/barg-cli ocr page.png                            # OCR JSON for one page image
+```
+
+### Barg against the prototype
+
+Measured on an M4 Max, 2026-11-30.
+
+| Input | Prototype | Barg |
+|---|---|---|
+| `scanned.pdf` | 0.04% CER, 9/9 paragraphs, 3/3 headings | 0.04% CER, 9/9, 3/3 |
+| `scanned-hard.pdf` | 0.89% CER (1.01% without spelling), 9/9, 3/3 | 1.16% CER (1.20% without spelling), 9/9, 3/3 |
+| 345-page book: time | 169 s (OCR 132 s, spelling 37 s) | **16 s** (OCR 10.4 s or 0.030 s/page, spelling 5.0 s) |
+| 345-page book: structure | 2,149 paragraphs, 125 headings, 748 fixes | 2,137 paragraphs, 134 headings, 845 fixes |
+
+With the real-book fixes from `main` (footnotes, markers, Latin lines, junk
+filter), measured 2026-11-30:
+
+| Input | Prototype | Barg |
+|---|---|---|
+| book1 (125 pages) | 90 notes, 48 linked, 519 paragraphs, 19 headings | 92 notes, 46 linked, 523 paragraphs, 18 headings; 16.9 s |
+| book2 (120 pages) | 42 notes, 21 linked, 490 paragraphs, 20 headings | 43 notes, 22 linked, 497 paragraphs, 17 headings; 19.9 s |
+| Gold pages (`fixtures/score_pages.py`) | body CER 0.70% relaxed, notes 2.80% | body CER 0.65% relaxed, notes 3.74% |
+| 345-page book | | 16.7 s (OCR 11.1 s, clean-up 5.4 s) |
+
+Barg's gold-page score was computed on its own cleaned OCR, using the
+prototype's layout, which is identical to Barg's.
+
+Each stage was also checked on its own:
+
+- **OCR on identical pixels.** On PDFium's page images, Barg's text differs from
+  the prototype's by 0.05% of characters, from the FP16 reader. Line counts
+  and boxes are the same. On `scanned-hard.pdf` without spelling, both score
+  1.01% CER.
+- **Rendering.** CoreGraphics and PDFium anti-alias edges differently. That is
+  enough to flip the router, which keeps the reading with more confident text,
+  on pages where the two detectors score nearly the same. Then a whole page
+  reads slightly differently. This explains the CER gap on `scanned-hard.pdf`
+  and the 2% text difference on the book. Mean line confidence is the same
+  (0.960).
+- **Layout and EPUB** are exact. From the prototype's cleaned OCR, Barg
+  produces the same blocks and the same EPUB files, apart from the book ID
+  and date. This holds for the two fixtures, the 345-page book and both real
+  books, including every footnote and note link.
+- **Clean-up steps.** On the prototype's OCR:
+  - The junk filter drops exactly the same lines.
+  - On identical page images, marker detection and the re-read match the
+    prototype on all 145 lines tested.
+  - On Barg's own renderings, the differences in markers (89 vs 94 on book1)
+    and Latin lines (177 vs 181) come from rendering.
+- **The router and layout.** On 20–35% of pages the two detectors score
+  nearly the same. Rendering differences then make Barg and the prototype
+  keep different detectors, in both directions, so line boxes differ in
+  height by about 1.2×. Layout rules that measure heights and gaps can then
+  decide differently. That is why book2 p11's text-size heading is found by
+  the prototype but not by Barg.
+- **Spelling check.** From the prototype's OCR of the book, Barg makes 748
+  fixes, the same count as the prototype, and 691 of them are identical. The
+  others are near the acceptance margin, where FP16 scores tip the decision.
+- **EPUB structure.** Mimetype first and stored, container, manifest, spine
+  (`page-progression-direction="rtl"`), well-formed XHTML, and every nav link
+  and anchor were checked with a script. The EPUB has not yet been opened in
+  Books or run through `epubcheck`.
+
+## Setup (Python prototype)
 
 ```bash
 python3 -m venv .venv
@@ -103,6 +284,8 @@ calligraphic headings, and it is not included in this repo.
   - Some kashida stretches are read as an extra «س» (است → اسست).
 
 ## Known gaps
+
+These apply to the Mac app too.
 
 - Single-column body text only. No tables, footnotes, images or poetry
   (two-column hemistich) layout. A date | event chronology comes out as a

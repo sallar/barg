@@ -13,3 +13,12 @@ eval/
 .DS_Store
 tools/vision_ocr
 .*.marks-*.json
+# Mac app
+mac/BargCore/.build/
+.swiftpm/
+xcuserdata/
+mac/build/
+# expected outputs of the prototype for the Mac app's unit tests (synthetic fixture text)
+!mac/BargCore/Tests/BargCoreTests/Fixtures/*
+# your Apple team ID for signing (see mac/Config/Signing.xcconfig)
+mac/Config/Signing.local.xcconfig

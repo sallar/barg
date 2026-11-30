@@ -1,0 +1,10 @@
+// Code signing for the Barg target.
+//
+// Without a local file, builds are signed ad hoc, so a fresh clone builds anywhere.
+// To sign with your Apple team (needed for Developer ID and notarization):
+//   cp mac/Config/Signing.local.xcconfig.example mac/Config/Signing.local.xcconfig
+// and put your team ID in it. That file is gitignored.
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = -
+
+#include? "Signing.local.xcconfig"

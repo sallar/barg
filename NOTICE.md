@@ -1,9 +1,14 @@
 # Third-party notices
 
-This repository's own code (`pdf2epub/`, `fixtures/`) is MIT-licensed (see
-[LICENSE](LICENSE)) and contains no code or weights from the projects below.
-At run time it loads them from `models/`, which you download yourself from the
-authors' own repositories and which is not part of this repository.
+This repository's own code (`pdf2epub/`, `fixtures/`, `mac/`) is MIT-licensed
+(see [LICENSE](LICENSE)) and contains no weights from the projects below.
+
+- The Python prototype loads the model from `models/`, which you download
+  yourself from the author's repository and which is not part of this
+  repository.
+- The Mac app, Barg, downloads the Core ML model from the author's repository
+  after the user accepts its licence. The model is never bundled with the app.
+- The app bundles one data file, the wordfreq Persian word list (see below).
 
 ## Bina 0.4 Microscopy (OCR model)
 
@@ -14,6 +19,37 @@ authors' own repositories and which is not part of this repository.
   `det_print.onnx`, `reader.onnx`, `reader.int8.onnx`, `vocab.json`).
 - **Training data:** `Reza2kn/persian-handwriting-pages-3.69m`,
   `Reza2kn/persian-printed-ocr-3.5m` (non-commercial, per the model card).
+
+### Core ML version (used by the Mac app)
+
+- **Source:** <https://huggingface.co/Reza2kn/Bina-0.4-Microscopy-CoreML>,
+  pinned to commit `8ec2dce662531a496521c9a200517a951732ac20`
+- **License:** CC BY-NC 4.0. Its metadata names `Reza2kn/Bina-0.4-Microscopy`
+  as the base model.
+- **Used:** downloaded at run time and checked against SHA-256 values in
+  `mac/BargCore/Sources/BargCore/ModelStore.swift`: `det_main.fp16.mlpackage`,
+  `det_print.fp16.mlpackage`, `reader.fp16.mlpackage`, `vocab.json`.
+- **Pipeline code.** The app does not include or translate `microscopy.py`,
+  `microscopy_coreml.py` or `bina_rtl.py`. Its Swift implementation follows the
+  steps and constants on the model cards: detector thresholds 0.3 and 0.2,
+  components of at least 4 pixels, minimum-area rectangles, box expansion
+  ×1.6 and ×1.9 plus 0.6 line heights, column gaps of 0.4 line heights, crop
+  margins of 20% and 30%, 64-pixel crops, greedy CTC, the 0.5 confidence
+  cut-off, removal of noise and duplicates, and the router.
+  Some details are not on the cards: the row tolerance (0.55 line heights),
+  the light-on-dark test, the duplicate thresholds, the router's 0.8
+  confidence floor, and the exact rules for putting right-to-left text in
+  logical order. These were read from the reference implementation and
+  checked against its output. They are algorithms and constants, written
+  again in Swift with their own structure.
+  - `mac/BargCore/Sources/BargCore/VisualOrder.swift`, `PageOCR.swift`
+    (`removeNoise`), `LineReader.swift` (`LineCrop`) and `LineDetection.swift`
+    reimplement those steps.
+  - If the model's author would rather such code carry the model's licence,
+    move these four files into their own folder under CC BY-NC 4.0.
+- **Test vectors.** `mac/Scripts/make-test-vectors.py` runs `bina_rtl.flip`
+  to produce expected values for the unit tests. The script stores outputs
+  only, no model code.
 
 **Non-commercial use only.** You may not use the model, or this tool together
 with the model, primarily for commercial advantage or money. That includes
@@ -42,9 +78,22 @@ port of its pipeline.
 - **Source:** <https://github.com/rspeer/wordfreq>
 - **License:** code Apache-2.0. Word-frequency data CC BY-SA 4.0, built from
   Wikipedia, OPUS subtitles and other sources listed in its README.
-- **Used:** installed via pip, not vendored. If an app bundles the Persian
-  list, that file stays CC BY-SA 4.0 and needs credit. Your own code can keep
-  its own licence.
+- **Used by the prototype:** installed via pip, not vendored.
+- **Bundled with the Mac app:**
+  `mac/BargCore/Sources/BargCore/Resources/wordfreq-fa.tsv`, made by
+  `mac/Scripts/export-wordlist.py` from wordfreq 3.1.1's `small` Persian list.
+  - Changes: kept only the 29,998 words written in Persian letters (and the
+    zero-width non-joiner); stored as `word<TAB>Zipf frequency`, the value
+    `zipf_frequency(word, "fa")` returns.
+  - The file is licensed **CC BY-SA 4.0**
+    (<https://creativecommons.org/licenses/by-sa/4.0/>), © Robyn Speer and the
+    wordfreq contributors. The app credits it in its Licenses window. The app's
+    own code stays MIT.
+
+## Mac app dependencies
+
+None beyond Apple's frameworks: SwiftUI, Core ML, CoreGraphics, Vision (Latin lines), CryptoKit,
+Compression, and ICU's character-direction table (`libicucore`, part of macOS).
 
 ## Python dependencies (installed via pip, not vendored)
 

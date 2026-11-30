@@ -1,0 +1,74 @@
+import AppKit
+import BargCore
+import SwiftUI
+
+@main
+struct BargApp: App {
+    // The composition root: every long-lived object is made here and passed down.
+    @State private var setup = ModelSetup(store: ModelStore())
+    @State private var conversion = Conversion()
+    @AppStorage("checkSpelling") private var checkSpelling = true
+    @State private var waitingPDF: URL?  // opened before the model was checked
+
+    var body: some Scene {
+        Window("Barg", id: "main") {
+            ContentView(setup: setup, conversion: conversion, choosePDF: choosePDF, convert: convert)
+                .task { await setup.check() }
+                // PDFs opened from Finder (Open With) or dropped on the Dock icon.
+                .onOpenURL { url in
+                    if url.isFileURL && url.pathExtension.lowercased() == "pdf" { convert(url) }
+                }
+                .onChange(of: setup.phase) {
+                    if setup.phase == .ready, let pdf = waitingPDF {
+                        waitingPDF = nil
+                        convert(pdf)
+                    }
+                }
+        }
+        .defaultSize(width: 640, height: 640)
+        .windowResizability(.contentMinSize)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("Open PDF…", action: choosePDF)
+                    .keyboardShortcut("o")
+                    .disabled(setup.models == nil || conversion.isRunning)
+            }
+            CommandGroup(after: .appInfo) {
+                LicensesMenuItem()
+            }
+        }
+
+        Window("Licenses", id: "licenses") {
+            LicensesView()
+        }
+        .windowResizability(.contentSize)
+
+        Settings {
+            SettingsView(setup: setup, checkSpelling: $checkSpelling)
+        }
+    }
+
+    private func choosePDF() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.pdf]
+        panel.message = "Choose a Persian book to convert."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        convert(url)
+    }
+
+    private func convert(_ pdf: URL) {
+        guard let models = setup.models else {
+            waitingPDF = pdf
+            return
+        }
+        conversion.convert(pdf, models: models, checkSpelling: checkSpelling)
+    }
+}
+
+private struct LicensesMenuItem: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("Licenses") { openWindow(id: "licenses") }
+    }
+}
