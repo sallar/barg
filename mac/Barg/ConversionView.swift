@@ -1,5 +1,6 @@
 import AppKit
 import BargCore
+import QuickLookThumbnailing
 import SwiftUI
 
 struct ConversionView: View {
@@ -7,100 +8,273 @@ struct ConversionView: View {
     let choosePDF: () -> Void
     let convert: (URL) -> Void
     @State private var isTargeted = false
+    @Environment(\.motion) private var motion
+
+    private enum Screen { case idle, running, finished, failed }
+
+    private var screen: Screen {
+        switch conversion.phase {
+        case .idle: .idle
+        case .running: .running
+        case .finished: .finished
+        case .failed: .failed
+        }
+    }
 
     var body: some View {
-        content
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .dropDestination(for: URL.self) { urls, _ in
-                guard !conversion.isRunning, let pdf = urls.first(where: { $0.pathExtension.lowercased() == "pdf" }) else { return false }
-                convert(pdf)
-                return true
-            } isTargeted: { isTargeted = $0 && !conversion.isRunning }
-            .overlay {
-                if isTargeted {
-                    RoundedRectangle(cornerRadius: 12)
-                        .strokeBorder(.tint, style: StrokeStyle(lineWidth: 3, dash: [8, 6]))
-                        .padding()
-                }
+        ZStack {
+            content
+                .transition(motion.transition)
+                .id(screen)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(motion.animation, value: screen)
+        .dropDestination(for: URL.self) { urls, _ in
+            guard !conversion.isRunning, let pdf = urls.first(where: { $0.pathExtension.lowercased() == "pdf" }) else { return false }
+            convert(pdf)
+            return true
+        } isTargeted: { isTargeted = $0 && !conversion.isRunning }
+        .overlay {
+            // Over a finished book or an error, a drag shows the same well the empty window has.
+            if isTargeted && screen != .idle {
+                DropWell(isTargeted: true) { dropPrompt }
+                    .background(.regularMaterial)
+                    .transition(.opacity)
             }
+        }
+        .animation(motion.animation, value: isTargeted)
     }
 
     @ViewBuilder
     private var content: some View {
         switch conversion.phase {
         case .idle:
-            ContentUnavailableView {
-                Label("Drop a PDF Here", systemImage: "doc.text.magnifyingglass")
-            } description: {
-                Text("Barg reads a scanned or digital Persian book and saves a right-to-left EPUB next to it.")
-            } actions: {
-                Button("Choose PDF…", action: choosePDF)
+            DropWell(isTargeted: isTargeted) {
+                if isTargeted { dropPrompt } else { emptyPrompt }
             }
-        case .running(let pdf, let stage):
-            RunningView(pdf: pdf, stage: stage, cancel: conversion.cancel)
-        case .finished(let result, let seconds):
-            ResultView(result: result, seconds: seconds, convertAnother: choosePDF)
+        case .running(let run):
+            RunningView(run: run, cancel: conversion.cancel)
+        case .finished(let result, let pdf, let seconds):
+            ResultView(result: result, pdf: pdf, seconds: seconds, convertAnother: choosePDF)
         case .failed(let pdf, let message):
-            ContentUnavailableView {
-                Label("Couldn’t Convert “\(pdf.lastPathComponent)”", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(message)
-            } actions: {
-                Button("Try Again") { convert(pdf) }
-                Button("Choose Another PDF…", action: choosePDF)
+            DropWell(isTargeted: false) {
+                ContentUnavailableView {
+                    Label("Couldn’t Convert “\(pdf.lastPathComponent)”", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(message)
+                        .textSelection(.enabled)
+                } actions: {
+                    Button("Try Again") { convert(pdf) }
+                        .prominentButtonStyle()
+                        .keyboardShortcut(.defaultAction)
+                    Button("Choose Another PDF…", action: choosePDF)
+                        .glassButtonStyle()
+                }
+                .controlSize(.large)
             }
         }
+    }
+
+    private var emptyPrompt: some View {
+        ContentUnavailableView {
+            Label {
+                Text("Drop a Persian PDF")
+            } icon: {
+                Image(systemName: "arrow.down.doc")
+            }
+        } description: {
+            Text("Barg reads a scanned or digital book and saves a right-to-left EPUB next to it.")
+        } actions: {
+            Button("Choose PDF…", action: choosePDF)
+                .prominentButtonStyle()
+                .controlSize(.large)
+        }
+    }
+
+    private var dropPrompt: some View {
+        ContentUnavailableView {
+            Label {
+                Text("Release to Convert")
+            } icon: {
+                Image(systemName: "arrow.down.doc.fill")
+                    .foregroundStyle(.tint)
+                    .symbolEffect(.bounce, options: .nonRepeating)
+            }
+        } description: {
+            Text("The EPUB is saved next to the PDF.")
+        }
+    }
+}
+
+// MARK: - Drop well
+
+/// The window's drop target: a dashed outline that turns solid and tinted while a file is over it.
+private struct DropWell<Content: View>: View {
+    let isTargeted: Bool
+    @ViewBuilder let content: Content
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                shape.fill(.tint.opacity(isTargeted ? 0.08 : 0))
+            }
+            .overlay {
+                shape.strokeBorder(isTargeted ? AnyShapeStyle(.tint) : AnyShapeStyle(contrast == .increased ? .secondary : .tertiary),
+                                   style: StrokeStyle(lineWidth: isTargeted ? 2 : 1.5, dash: isTargeted ? [] : [6, 5]))
+            }
+            .safeAreaInset(edge: .bottom) {
+                Label("Books are converted on this Mac and never uploaded.", systemImage: "lock")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.bottom)
+            }
+            .scenePadding()
     }
 }
 
 // MARK: - Running
 
 private struct RunningView: View {
-    let pdf: URL
-    let stage: ConversionStage?
+    let run: Conversion.Run
     let cancel: () -> Void
+    @Environment(\.motion) private var motion
 
-    var body: some View {
-        VStack(spacing: 20) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: pdf.path))
-                .resizable()
-                .frame(width: 64, height: 64)
-            Text(pdf.lastPathComponent)
-                .font(.headline)
-            progress
-                .frame(maxWidth: 360)
-            Button("Cancel", role: .cancel, action: cancel)
-                .keyboardShortcut(.cancelAction)
+    private enum Step: Int, CaseIterable, Identifiable {
+        case reading, spelling, writing
+        var id: Self { self }
+
+        var title: LocalizedStringKey {
+            switch self {
+            case .reading: "Reading pages"
+            case .spelling: "Checking spelling"
+            case .writing: "Writing the EPUB"
+            }
         }
-        .padding()
     }
 
-    @ViewBuilder
-    private var progress: some View {
-        switch stage {
-        case .recognizing(let page, let count):
-            ProgressView(value: Double(page), total: Double(count)) {
-                Text("Reading pages")
-            } currentValueLabel: {
-                Text("Page \(page) of \(count)")
-            }
-        case .readingLatin(let line, let count):
-            ProgressView(value: Double(line), total: Double(count)) {
-                Text("Reading Latin text")
-            } currentValueLabel: {
-                Text("Line \(line) of \(count)")
-            }
-        case .checkingSpelling(let page, let count):
-            ProgressView(value: Double(page), total: Double(count)) {
-                Text("Checking spelling")
-            } currentValueLabel: {
-                Text("Page \(page) of \(count)")
-            }
-        case .writingBook:
-            ProgressView { Text("Writing the EPUB…") }
-        case nil:
-            ProgressView { Text("Loading the reading model…") }
+    private var steps: [Step] {
+        run.checksSpelling ? Step.allCases : [.reading, .writing]
+    }
+
+    private var currentStep: Step {
+        switch run.stage {
+        case nil, .recognizing, .readingLatin: .reading
+        case .checkingSpelling: .spelling
+        case .writingBook: .writing
         }
+    }
+
+    var body: some View {
+        CenteredColumn {
+            BookCover(pdf: run.pdf, height: 150)
+            Text(run.pdf.deletingPathExtension().lastPathComponent)
+                .font(.title2.bold())
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+            GroupBox {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(steps) { step in
+                        row(step)
+                    }
+                }
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxWidth: 400)
+            .animation(motion.animation, value: currentStep)
+            Button("Cancel", role: .cancel, action: cancel)
+                .glassButtonStyle()
+                .controlSize(.large)
+                .keyboardShortcut(.cancelAction)
+        }
+    }
+
+    private func row(_ step: Step) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Group {
+                if step.rawValue < currentStep.rawValue {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                        .transition(.symbolEffect(.automatic))
+                } else if step == currentStep {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Image(systemName: "circle")
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .frame(width: 16)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(step.title)
+                    .foregroundStyle(step.rawValue > currentStep.rawValue ? .secondary : .primary)
+                if step == currentStep {
+                    // Indeterminate when the stage has no count, so the row keeps its height.
+                    if let fraction = detail.fraction {
+                        ProgressView(value: fraction)
+                    } else {
+                        ProgressView()
+                            .progressViewStyle(.linear)
+                    }
+                    HStack {
+                        Text(detail.text)
+                        Spacer(minLength: 8)
+                        if let remaining = detail.remaining {
+                            Text(remaining)
+                        }
+                    }
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(accessibilityStatus(step))
+    }
+
+    private func accessibilityStatus(_ step: Step) -> Text {
+        if step.rawValue < currentStep.rawValue { Text("Done") }
+        else if step == currentStep { Text("In progress") }
+        else { Text("Waiting") }
+    }
+
+    private struct Detail {
+        let text: LocalizedStringKey
+        var fraction: Double?
+        var remaining: LocalizedStringKey?
+    }
+
+    private var detail: Detail {
+        switch run.stage {
+        case nil:
+            Detail(text: "Loading the reading model…")
+        case .recognizing(let page, let count) where page == count:
+            // BargCore places footnote markers and finds Latin lines before it reports again.
+            Detail(text: "Finding footnotes and Latin text…")
+        case .recognizing(let page, let count):
+            Detail(text: "Page \(page) of \(count)", fraction: Double(page) / Double(count), remaining: remaining(page, count))
+        case .readingLatin(let line, let count):
+            Detail(text: "Latin line \(line) of \(count)", fraction: Double(line) / Double(count), remaining: remaining(line, count))
+        case .checkingSpelling(let page, let count):
+            Detail(text: "Page \(page) of \(count)", fraction: Double(page) / Double(count), remaining: remaining(page, count))
+        case .writingBook:
+            Detail(text: "Laying out chapters and footnotes…")
+        }
+    }
+
+    /// Time left in this stage, from its pace so far. Hidden until there's enough to go on.
+    private func remaining(_ done: Int, _ count: Int) -> LocalizedStringKey? {
+        let elapsed = Date().timeIntervalSince(run.stageStarted)
+        guard done >= 3, elapsed >= 2, done < count else { return nil }
+        let seconds = elapsed / Double(done) * Double(count - done)
+        if seconds < 5 { return "Almost done" }
+        // Steps of five seconds, so the estimate doesn't flicker with every page.
+        let rounded = Duration.seconds((seconds / 5).rounded(.up) * 5)
+        return "About \(rounded.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide, maximumUnitCount: 1))) left"
     }
 }
 
@@ -108,45 +282,108 @@ private struct RunningView: View {
 
 private struct ResultView: View {
     let result: ConversionResult
+    let pdf: URL
     let seconds: Double
     let convertAnother: () -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: 6) {
-                Text(result.title)
-                    .font(.title2.bold())
-                    .multilineTextAlignment(.center)
-                Text("Saved as \(result.output.lastPathComponent)")
-                    .foregroundStyle(.secondary)
-                Text(summary)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                HStack {
-                    Button("Open in Books", action: openInBooks)
-                        .buttonStyle(.borderedProminent)
-                        .keyboardShortcut(.defaultAction)
-                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([result.output]) }
-                    Button("Convert Another…", action: convertAnother)
+        HStack(spacing: 0) {
+            CenteredColumn {
+                BookCover(pdf: pdf, height: 180)
+                VStack(spacing: 6) {
+                    Text(result.title)
+                        .font(.title2.bold())
+                        .multilineTextAlignment(.center)
+                        .lineLimit(3)
+                        .environment(\.layoutDirection, .rightToLeft)
+                    Label("Saved as \(result.output.lastPathComponent)", systemImage: "checkmark.circle.fill")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .symbolRenderingMode(.multicolor)
                 }
-                .padding(.top, 10)
+                stats
+                actions
             }
-            .padding()
+            .frame(width: 300)
 
+            contents
+        }
+    }
+
+    private var stats: some View {
+        Grid(horizontalSpacing: 24, verticalSpacing: 12) {
+            GridRow {
+                stat(result.pages.count, "Pages")
+                stat(result.headingCount, "Headings")
+            }
+            GridRow {
+                stat(result.noteCount, "Footnotes")
+                stat(result.corrections.count, "Spelling Fixes")
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func stat(_ value: Int, _ label: LocalizedStringKey) -> some View {
+        VStack(spacing: 2) {
+            Text(value.formatted())
+                .font(.title3.weight(.semibold))
+                .monospacedDigit()
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .frame(minWidth: 90)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var actions: some View {
+        VStack(spacing: 10) {
+            Button(action: openInBooks) {
+                Label("Open in Books", systemImage: "book")
+                    .frame(maxWidth: .infinity)
+            }
+            .prominentButtonStyle()
+            .keyboardShortcut(.defaultAction)
+            HStack(spacing: 10) {
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([result.output])
+                } label: {
+                    Text("Show in Finder").frame(maxWidth: .infinity)
+                }
+                Button(action: convertAnother) {
+                    Text("Convert Another…").frame(maxWidth: .infinity)
+                }
+            }
+            .glassButtonStyle()
+            Text("Converted in \(Duration.seconds(seconds).formatted(.units(allowed: [.minutes, .seconds], width: .abbreviated)))")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .controlSize(.large)
+        .frame(maxWidth: 260)
+    }
+
+    @ViewBuilder
+    private var contents: some View {
+        if headings.isEmpty {
+            ContentUnavailableView("No Headings Found", systemImage: "list.bullet.indent",
+                                   description: Text("The book is one long chapter."))
+                .background(.background)
+        } else {
             List {
                 Section("Contents") {
-                    if contents.isEmpty {
-                        Text("No headings were found; the book is one long chapter.")
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(contents) { heading in
+                    ForEach(headings) { heading in
                         Text(heading.text)
+                            .font(heading.level == 1 ? .body.weight(.semibold) : .body)
                             .padding(.leading, CGFloat(heading.level - 1) * 16)
-                            .font(heading.level == 1 ? .body.bold() : .body)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .environment(\.layoutDirection, .rightToLeft)
+                            .listRowSeparator(.hidden)
                     }
                 }
             }
-            .environment(\.layoutDirection, .rightToLeft)
+            .listStyle(.inset)
         }
     }
 
@@ -156,24 +393,8 @@ private struct ResultView: View {
         let text: String
     }
 
-    private var contents: [Heading] {
+    private var headings: [Heading] {
         result.blocks.enumerated().filter { $0.element.kind == .heading }.map { Heading(id: $0.offset, level: $0.element.level, text: $0.element.text) }
-    }
-
-    private var summary: String {
-        let duration = Duration.seconds(seconds).formatted(.units(allowed: [.minutes, .seconds], width: .abbreviated))
-        return [
-            count(result.pages.count, "page", "pages"),
-            count(result.headingCount, "heading", "headings"),
-            count(result.paragraphCount, "paragraph", "paragraphs"),
-            count(result.noteCount, "footnote", "footnotes"),
-            count(result.corrections.count, "spelling fix", "spelling fixes"),
-            duration,
-        ].joined(separator: " · ")
-    }
-
-    private func count(_ n: Int, _ one: String, _ many: String) -> String {
-        "\(n.formatted()) \(n == 1 ? one : many)"
     }
 
     private func openInBooks() {
@@ -182,6 +403,57 @@ private struct ResultView: View {
             NSWorkspace.shared.open([result.output], withApplicationAt: books, configuration: NSWorkspace.OpenConfiguration())
         } else {
             NSWorkspace.shared.open(result.output)
+        }
+    }
+}
+
+// MARK: - Shared pieces
+
+/// A centred column that scrolls only when the window is too short for it.
+private struct CenteredColumn<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 20) {
+                content
+            }
+            .frame(maxWidth: .infinity)
+            .scenePadding()
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .defaultScrollAnchor(.center, for: .alignment)
+    }
+}
+
+/// The PDF's first page, drawn like a book cover; the file's icon until the thumbnail is ready.
+private struct BookCover: View {
+    let pdf: URL
+    let height: CGFloat
+    @State private var cover: NSImage?
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        Group {
+            if let cover {
+                Image(nsImage: cover)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .clipShape(.rect(cornerRadius: 4))
+                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.separator))
+                    .shadow(color: .black.opacity(0.2), radius: 10, y: 4)
+            } else {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: pdf.path))
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+            }
+        }
+        .frame(height: height)
+        .accessibilityHidden(true)
+        .task(id: pdf) {
+            let request = QLThumbnailGenerator.Request(fileAt: pdf, size: CGSize(width: height, height: height),
+                                                       scale: displayScale, representationTypes: .thumbnail)
+            cover = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).nsImage
         }
     }
 }

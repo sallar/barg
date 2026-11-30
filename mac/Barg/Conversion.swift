@@ -8,9 +8,16 @@ import Observation
 final class Conversion {
     enum Phase {
         case idle
-        case running(pdf: URL, stage: ConversionStage?)
-        case finished(ConversionResult, seconds: Double)
+        case running(Run)
+        case finished(ConversionResult, pdf: URL, seconds: Double)
         case failed(pdf: URL, message: String)
+    }
+
+    struct Run {
+        let pdf: URL
+        let checksSpelling: Bool
+        var stage: ConversionStage?
+        var stageStarted = Date()  // when the current kind of stage began, for time estimates
     }
 
     private(set) var phase: Phase = .idle
@@ -23,7 +30,7 @@ final class Conversion {
 
     func convert(_ pdf: URL, models: InstalledModels, checkSpelling: Bool) {
         guard !isRunning else { return }
-        phase = .running(pdf: pdf, stage: nil)
+        phase = .running(Run(pdf: pdf, checksSpelling: checkSpelling))
         var options = ConversionOptions()
         options.checkSpelling = checkSpelling
         let output = Self.availableOutput(for: pdf)
@@ -36,8 +43,10 @@ final class Conversion {
             defer { ProcessInfo.processInfo.endActivity(activity) }
             let updates = Task {
                 for await stage in stages {
-                    guard case .running(let current, _) = phase, current == pdf else { return }
-                    phase = .running(pdf: pdf, stage: stage)
+                    guard case .running(var run) = phase, run.pdf == pdf else { return }
+                    if !run.stage.isSameKind(as: stage) { run.stageStarted = Date() }
+                    run.stage = stage
+                    phase = .running(run)
                 }
             }
             let start = Date()
@@ -46,7 +55,7 @@ final class Conversion {
                 let result = try await converter.convert(pdf: pdf, to: output, options: options) { continuation.yield($0) }
                 continuation.finish()
                 await updates.value
-                phase = .finished(result, seconds: Date().timeIntervalSince(start))
+                phase = .finished(result, pdf: pdf, seconds: Date().timeIntervalSince(start))
                 NSApp.requestUserAttention(.informationalRequest)
             } catch {
                 continuation.finish()
@@ -83,5 +92,15 @@ final class Conversion {
             n += 1
         }
         return candidate
+    }
+}
+
+private extension ConversionStage? {
+    func isSameKind(as other: ConversionStage) -> Bool {
+        switch (self, other) {
+        case (.recognizing, .recognizing), (.readingLatin, .readingLatin), (.checkingSpelling, .checkingSpelling),
+             (.writingBook, .writingBook): true
+        default: false
+        }
     }
 }

@@ -5,18 +5,34 @@ struct ContentView: View {
     let conversion: Conversion
     let choosePDF: () -> Void
     let convert: (URL) -> Void
+    @Environment(\.motion) private var motion
+
+    private enum Screen { case checking, setup, ready }
+
+    private var screen: Screen {
+        switch setup.phase {
+        case .checking: .checking
+        case .ready: .ready
+        case .needsDownload, .downloading, .failed: .setup
+        }
+    }
 
     var body: some View {
-        Group {
-            switch setup.phase {
+        ZStack {
+            switch screen {
             case .checking:
                 ProgressView("Checking the reading model…")
+                    .transition(motion.transition)
             case .ready:
                 ConversionView(conversion: conversion, choosePDF: choosePDF, convert: convert)
-            case .needsDownload, .downloading, .failed:
+                    .transition(motion.transition)
+            case .setup:
                 ModelSetupView(setup: setup)
+                    .transition(motion.transition)
             }
         }
-        .frame(minWidth: 560, idealWidth: 620, minHeight: 480, idealHeight: 560)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(motion.animation, value: screen)
+        .frame(minWidth: 600, minHeight: 480)
     }
 }

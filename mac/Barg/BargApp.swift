@@ -25,7 +25,10 @@ struct BargApp: App {
                     }
                 }
         }
-        .defaultSize(width: 640, height: 640)
+        // The content runs to the top edge; the empty title bar would only add a band of chrome.
+        .windowStyle(.hiddenTitleBar)
+        .windowBackgroundDragBehavior(.enabled)
+        .defaultSize(width: 720, height: 600)
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .newItem) {
