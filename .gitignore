@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+models/
+fixtures/out/
+*.epub
+.*.ocr-*.json
+*.layout.json
+# your own books: never commit them
+*.pdf
+eval/
+.*.correct-*.json
+*.corrections.json
+.DS_Store

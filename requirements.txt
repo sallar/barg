@@ -1,0 +1,11 @@
+# The Bina model's own requirements (models/Bina-0.4-Microscopy/requirements.txt)
+onnxruntime>=1.17
+numpy
+opencv-python-headless
+pillow
+pypdfium2
+rapidfuzz
+# to download the model
+huggingface_hub
+# offline spelling check: Persian word frequencies
+wordfreq
