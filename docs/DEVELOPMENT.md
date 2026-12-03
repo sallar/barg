@@ -249,7 +249,7 @@ powershell -File Scripts\build-release.ps1               # artifacts\Barg-<versi
 
 `build-release.ps1` publishes each architecture as a portable, self-contained
 folder (about 85–90 MB zipped): .NET, the Windows App SDK, ONNX Runtime and
-PDFium are inside, with the licences of all but PDFium in `Licenses\`. It is unsigned and is
+PDFium are inside, with their licences in `Licenses\`. It is unsigned and is
 never uploaded anywhere; the `PUBLISH=1` release flow is the Mac's only.
 
 ### For testers (Windows)

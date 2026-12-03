@@ -25,6 +25,9 @@ foreach ($a in $Arch) {
     New-Item -ItemType Directory "$out\Licenses" | Out-Null
     Copy-Item ..\LICENSE "$out\Licenses\Barg-LICENSE.txt"
     Copy-Item ..\NOTICE.md "$out\Licenses\NOTICE.md"
+    # PDFium's NuGet package has no licence files; these come from the matching pdfium-binaries release.
+    New-Item -ItemType Directory "$out\Licenses\PDFium" | Out-Null
+    Copy-Item Licenses\PDFium\* "$out\Licenses\PDFium" -Exclude README.md
     foreach ($file in @(
             @("microsoft.netcore.app.runtime.win-$a", "LICENSE.TXT", "DotNet-LICENSE.txt"),
             @("microsoft.netcore.app.runtime.win-$a", "THIRD-PARTY-NOTICES.TXT", "DotNet-ThirdPartyNotices.txt"),
