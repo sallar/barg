@@ -26,6 +26,8 @@ foreach ($a in $Arch) {
     Copy-Item ..\LICENSE "$out\Licenses\Barg-LICENSE.txt"
     Copy-Item ..\NOTICE.md "$out\Licenses\NOTICE.md"
     foreach ($file in @(
+            @("microsoft.netcore.app.runtime.win-$a", "LICENSE.TXT", "DotNet-LICENSE.txt"),
+            @("microsoft.netcore.app.runtime.win-$a", "THIRD-PARTY-NOTICES.TXT", "DotNet-ThirdPartyNotices.txt"),
             @("microsoft.ml.onnxruntime", "LICENSE", "ONNXRuntime-LICENSE.txt"),
             @("microsoft.ml.onnxruntime", "ThirdPartyNotices.txt", "ONNXRuntime-ThirdPartyNotices.txt"),
             @("microsoft.windowsappsdk.winui", "license.txt", "WindowsAppSDK-LICENSE.txt"),

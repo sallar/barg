@@ -230,8 +230,8 @@ PDF).
   reader on the CPU, and `Windows.Media.Ocr` re-reads Latin lines. Settings
   live in `%LOCALAPPDATA%\Barg\settings.json`.
 - **No XAML pages.** The views are built in C# and the few theme styles are in
-  `Styles.xaml`, loaded at run time. The XAML compiler doesn't run on macOS;
-  this way the Mac's compiler still checks every view.
+  `Styles.xaml`, loaded at run time, so the build has no XAML compiler step.
+  The app itself still builds only on Windows.
 
 ### Build, test and release
 
@@ -249,7 +249,7 @@ powershell -File Scripts\build-release.ps1               # artifacts\Barg-<versi
 
 `build-release.ps1` publishes each architecture as a portable, self-contained
 folder (about 85–90 MB zipped): .NET, the Windows App SDK, ONNX Runtime and
-PDFium are inside, with their licences in `Licenses\`. It is unsigned and is
+PDFium are inside, with the licences of all but PDFium in `Licenses\`. It is unsigned and is
 never uploaded anywhere; the `PUBLISH=1` release flow is the Mac's only.
 
 ### For testers (Windows)
@@ -298,8 +298,12 @@ downloaded zip.
 - **Title bar.** The stock `TitleBar` reserves the caption buttons' width in
   physical pixels as if they were effective pixels, which pushed the settings
   button toward the middle at 175%. `MainWindow.FitCaptionButtons` corrects
-  it. The caption buttons are set to tall (48 px) so they line up with the
-  control.
+  it. The caption buttons are set to tall so they match the control's 48 px
+  height.
+- **Display scale changed after sign-in.** If the scale changes after you sign
+  in (a VM window resized, a monitor swapped), Windows draws caption buttons at
+  a different scale from the app until you sign out and back in. On the test VM
+  they then sat a few pixels above the title, in Notepad too.
 - The new file picker labels its filter "All Files", but it does show only
   PDFs.
 

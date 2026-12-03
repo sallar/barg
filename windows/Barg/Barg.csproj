@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- WinUI 3 with no XAML pages: the views are built in C# (so the Mac can compile them), and
-       Styles.xaml holds the few theme-aware styles, loaded at run time. -->
+  <!-- WinUI 3 with no XAML pages: the views are built in C#, and Styles.xaml holds the few
+       theme-aware styles, loaded at run time. -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>$(WindowsTarget)</TargetFramework>

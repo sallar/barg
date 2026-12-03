@@ -70,7 +70,7 @@ sealed class MainWindow : Window
         SetTitleBar(titleBar);
         // Otherwise the caption buttons keep the theme the app started in: dark on dark after a switch.
         AppWindow.TitleBar.PreferredTheme = TitleBarTheme.UseDefaultAppMode;
-        // The TitleBar control is 48 px tall; standard caption buttons are 32 and sat above the gear.
+        // Tall caption buttons match the TitleBar control's 48 px; standard ones (32) sat above the gear.
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
 
         dropOverlay = new Border { Style = Styles.Get("DropOverlay"), Child = new DropWell(DropPrompt(), targeted: true), Visibility = Visibility.Collapsed };
