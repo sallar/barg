@@ -5,6 +5,8 @@ and how to use it, see the [README](../README.md).
 
 - **Barg** (`mac/`) is the native Mac app: a SwiftUI app (`mac/Barg`) on a
   Swift package with the whole pipeline (`mac/BargCore`).
+- **Barg for Windows** (`windows/`) is the same app for Windows: WinUI 3 on
+  .NET (`windows/Barg`), with the pipeline ported to C# (`windows/BargCore`).
 - **pdf2epub** (`pdf2epub/`) is the Python prototype. It is the reference
   implementation and the test oracle for the app.
 - `fixtures/` has synthetic test books and scorers; `tools/` has a small Swift
@@ -205,6 +207,101 @@ Each stage was also checked on its own:
   (`page-progression-direction="rtl"`), well-formed XHTML, and every nav link
   and anchor were checked with a script. The EPUB has not yet been opened in
   Books or run through `epubcheck`.
+
+## Windows app: Barg for Windows
+
+The same app as on the Mac, with the same screens: model setup with the
+licence, drop or open a PDF, page-by-page progress with Cancel (or Escape),
+the finished book with its cover and contents, and errors. It is native
+Windows UI: WinUI 3 from the Windows App SDK, with Mica, the Windows 11 title
+bar, light, dark and high-contrast themes, and keyboard access (Ctrl+O opens a
+PDF).
+
+- **Requires** Windows 10 1809 or later, x64 or ARM64, and the Microsoft
+  Visual C++ Redistributable (Barg says so if it is missing). Tested only on
+  Windows 11 ARM64 so far, with x64 running under emulation there.
+- **Model:** the ONNX version of Bina 0.4 Microscopy from the author's main
+  repository, pinned to commit `af1c776` (47 MB, including the optional 8-bit
+  reader). Every file is checked by SHA-256 and kept in
+  `%LOCALAPPDATA%\Barg\Models`, shared with `barg-cli`. Only `.onnx` files and
+  `vocab.json` are fetched.
+- **Pipeline:** `windows/BargCore` is a file-by-file port of `mac/BargCore`.
+  PDFium renders pages, ONNX Runtime runs the detectors and the full-precision
+  reader on the CPU, and `Windows.Media.Ocr` re-reads Latin lines. Settings
+  live in `%LOCALAPPDATA%\Barg\settings.json`.
+- **No XAML pages.** The views are built in C# and the few theme styles are in
+  `Styles.xaml`, loaded at run time. The XAML compiler doesn't run on macOS;
+  this way the Mac's compiler still checks every view.
+
+### Build, test and release
+
+Use the .NET 10 SDK. On a Mac only `BargCore`, `BargCli` and the tests build;
+the app needs Windows (the Windows App SDK's build tools are Windows-only).
+
+```powershell
+cd windows
+dotnet test BargCore.Tests                               # oracle tests, on Windows and on a Mac
+dotnet build Barg -c Release                             # the app (Windows)
+dotnet run --project BargCli -c Release -- install-model --accept-license
+dotnet run --project BargCli -c Release -- convert book.pdf --dump   # same flags as the Mac's barg-cli
+powershell -File Scripts\build-release.ps1               # artifacts\Barg-<version>-win-x64.zip and -arm64.zip
+```
+
+`build-release.ps1` publishes each architecture as a portable, self-contained
+folder (about 85–90 MB zipped): .NET, the Windows App SDK, ONNX Runtime and
+PDFium are inside, with their licences in `Licenses\`. It is unsigned and is
+never uploaded anywhere; the `PUBLISH=1` release flow is the Mac's only.
+
+### For testers (Windows)
+
+1. Unzip `Barg-<version>-win-x64.zip` (or `-arm64` on an ARM PC) anywhere.
+2. Run `Barg.exe`. Because it isn't signed, Windows SmartScreen may say
+   "Windows protected your PC". Click **More info**, then **Run anyway**.
+3. If Barg says the Visual C++ runtime is missing, install it from
+   <https://aka.ms/vs/17/release/vc_redist.x64.exe> (or `vc_redist.arm64.exe`).
+
+### Checked on Windows
+
+On a Windows 11 ARM64 VM (build 26300, 4 cores, display at 175%), against the
+prototype:
+
+- **Tests:** all 44 pass, the same 22 on each target, on Windows and on the Mac.
+- **Same output as the prototype:** identical OCR lines and boxes, layout and
+  spelling fixes on the fixtures. scanned-hard scores 0.89% CER (1.01% without
+  the spelling check), scanned 0.00%, digital 0.12%, digital-hard 0.08%, all
+  with 9/9 paragraphs and 3/3 headings. The 8-bit reader scores 1.16%, so it
+  stays off by default.
+- **Release zips:** started with no .NET installed, both convert
+  scanned-hard (5 pages) to the same EPUB. From launch to the saved EPUB:
+  6.8 s for ARM64 and 11.7 s for x64 under emulation, including start-up and
+  loading the model. OCR alone takes 0.35–1.4 s per page on this VM.
+- **The app:** every screen in light and dark, switching theme while running,
+  the model download, Ctrl+O, Open EPUB, Show in File Explorer, and the
+  taskbar flash when a book finishes in the background.
+
+Not checked yet: the download progress bar, Cancel during a conversion, drag
+and drop, high contrast, an x64 PC, Windows 10, and SmartScreen on a
+downloaded zip.
+
+### Windows quirks worth knowing
+
+- **ONNX Runtime from System32.** Windows 11 ships an old `onnxruntime.dll`
+  (1.17) in System32. Without the Visual C++ runtime, Barg's own copy can't
+  load and Windows falls back to that one. `OnnxRuntimeLibrary.cs` loads Barg's
+  copy explicitly and explains the problem if it can't.
+- **`Barg.pri` and `dotnet publish`.** Publishing an unpackaged WinUI app
+  leaves out its resource index unless `EnableMsixTooling` is on. Without it
+  the app exits at start with 0xC000027B.
+- **Don't subclass WinUI controls in C#.** With no XAML pages there is no
+  generated type information, so XAML can't apply the base control's style to
+  a C# subclass, and the app crashes at start (also 0xC000027B).
+- **Title bar.** The stock `TitleBar` reserves the caption buttons' width in
+  physical pixels as if they were effective pixels, which pushed the settings
+  button toward the middle at 175%. `MainWindow.FitCaptionButtons` corrects
+  it. The caption buttons are set to tall (48 px) so they line up with the
+  control.
+- The new file picker labels its filter "All Files", but it does show only
+  PDFs.
 
 ## Setup (Python prototype)
 

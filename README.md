@@ -16,6 +16,9 @@ Open the zip and drag **Barg** to your Applications folder.
 
 You need a Mac with Apple Silicon (M1 or later) and macOS 15 or later.
 
+A Windows version is being tested. It isn't on the Releases page yet; developers
+can build it from `windows/` (see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)).
+
 ## How to use it
 
 1. **Open Barg.** The first time, it asks to download its reading model
@@ -62,6 +65,7 @@ everything Barg uses are in [NOTICE.md](NOTICE.md).
 
 ## For developers
 
-Barg is a SwiftUI app with its whole pipeline in a Swift package, plus a Python
-prototype that serves as its reference. Building, releasing, the architecture
+Barg is a SwiftUI app with its whole pipeline in a Swift package, a WinUI 3
+app for Windows with the same pipeline in C#, and a Python prototype that
+serves as their reference. Building, releasing, the architecture
 and accuracy measurements are in **[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)**.
