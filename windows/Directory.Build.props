@@ -1,0 +1,10 @@
+<Project>
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <!-- The Windows targets also compile on a Mac (the core's tests run there during development). -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <WindowsTarget>net10.0-windows10.0.26100.0</WindowsTarget>
+  </PropertyGroup>
+</Project>

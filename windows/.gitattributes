@@ -1,0 +1,2 @@
+# The EPUB writer's raw string literals become file contents: keep them LF on every checkout.
+*.cs text eol=lf

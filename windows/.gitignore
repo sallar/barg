@@ -1,0 +1,6 @@
+bin/
+obj/
+.vs/
+*.user
+# portable builds from Scripts/build-release.ps1
+artifacts/

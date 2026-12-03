@@ -1,0 +1,141 @@
+using System.Diagnostics;
+
+namespace BargCore;
+
+/// Where a conversion is. Pages and lines are 1-based.
+public abstract record ConversionStage
+{
+    public sealed record Recognizing(int Page, int Of) : ConversionStage;
+    public sealed record ReadingLatin(int Line, int Of) : ConversionStage;  // Latin-script lines, read again with Windows OCR
+    public sealed record CheckingSpelling(int Page, int Of) : ConversionStage;
+    public sealed record WritingBook : ConversionStage;  // layout and EPUB
+}
+
+public sealed record ConversionOptions
+{
+    public bool CheckSpelling { get; init; } = true;
+    public double Dpi { get; init; } = 200;
+    public double CoverDpi { get; init; } = 110;
+    public string Author { get; init; } = "";
+}
+
+/// What the text steps between OCR and layout changed.
+public sealed class Cleanup
+{
+    public int JunkLines { get; set; }    // stamps, seals and handwriting dropped
+    public int NoteMarkers { get; set; }  // superscript note markers found
+    public int LatinLines { get; set; }   // lines re-read with Windows OCR
+    public List<Correction> Corrections { get; set; } = [];
+}
+
+public sealed record ConversionResult(string Output, string Title, List<OcrPage> Pages, List<Block> Blocks, Cleanup Cleanup,
+                                      double RecognitionSeconds, double CleanupSeconds)
+{
+    public List<Correction> Corrections => Cleanup.Corrections;
+    public int HeadingCount => Blocks.Count(b => b.Kind == BlockKind.Heading);
+    public int ParagraphCount => Blocks.Count(b => b.Kind == BlockKind.P);
+    public int NoteCount => Blocks.Count(b => b.Kind == BlockKind.Note);
+
+    /// Notes that a marker in the text links to.
+    public int LinkedNoteCount
+    {
+        get
+        {
+            var linked = Blocks.Where(b => b.Kind != BlockKind.Note).SelectMany(b => EpubWriter.NoteIds(b.Text)).ToHashSet();
+            return Blocks.Count(b => b.Kind == BlockKind.Note && linked.Contains(b.Note));
+        }
+    }
+}
+
+/// PDF → OCR → junk filter → note markers → Latin lines → spelling check → layout → EPUB.
+public sealed class Converter : IDisposable
+{
+    /// Pages processed at once, each with its own thread for each model, so the CPU stays busy
+    /// without the sessions competing for cores.
+    public static readonly int PagesInFlight = Math.Clamp(Environment.ProcessorCount / 2, 2, 8);
+    readonly PageRecognizer recognizer;
+
+    public Converter(InstalledModels models, bool fastReader = false)
+    {
+        recognizer = new PageRecognizer(models, fastReader);
+    }
+
+    /// Runs on the thread pool; stops at the next page or line when `cancellation` fires.
+    public async Task<ConversionResult> Convert(string pdf, string output, ConversionOptions options, Action<ConversionStage> progress,
+                                                CancellationToken cancellation = default)
+    {
+        using var source = new PdfSource(pdf);
+        int count = source.PageCount;
+
+        var clock = Stopwatch.StartNew();
+        var recognized = new OcrPage[count];
+        int done = 0;
+        await Parallel.ForAsync(0, count, new ParallelOptions { MaxDegreeOfParallelism = PagesInFlight, CancellationToken = cancellation },
+            (index, token) =>
+            {
+                recognized[index] = recognizer.Recognize(source.Render(index, options.Dpi), token);
+                progress(new ConversionStage.Recognizing(Interlocked.Increment(ref done), count));
+                return ValueTask.CompletedTask;
+            });
+        var pages = recognized.ToList();
+        double recognitionSeconds = clock.Elapsed.TotalSeconds;
+
+        clock.Restart();
+        var cleanup = await Clean(pages, source, options.Dpi, options.CheckSpelling, progress, cancellation);
+        double cleanupSeconds = clock.Elapsed.TotalSeconds;
+
+        cancellation.ThrowIfCancellationRequested();
+        progress(new ConversionStage.WritingBook());
+        var (blocks, title) = WriteBook(pages, output, Path.GetFileNameWithoutExtension(pdf), options.Author,
+                                        source.Png(0, options.CoverDpi));
+        return new ConversionResult(output, title, pages, blocks, cleanup, recognitionSeconds, cleanupSeconds);
+    }
+
+    /// The text steps between OCR and layout, in the prototype's order (`pdf2epub/pipeline.py`).
+    public async Task<Cleanup> Clean(List<OcrPage> pages, PdfSource pdf, double dpi, bool checkSpelling,
+                                     Action<ConversionStage>? progress = null, CancellationToken cancellation = default)
+    {
+        progress ??= _ => { };
+        var cleanup = new Cleanup
+        {
+            JunkLines = SpellingCheck.DropJunk(pages),
+            NoteMarkers = SpellingCheck.PlaceMarkers(pages),
+        };
+        cleanup.LatinLines = await LatinLines.Reread(pages, pdf, dpi, PagesInFlight,
+                                                     (line, of) => progress(new ConversionStage.ReadingLatin(line, of)), cancellation);
+        if (checkSpelling)
+        {
+            int count = pages.Count;
+            progress(new ConversionStage.CheckingSpelling(0, count));
+            cleanup.Corrections = await SpellingCheck.Run(pages, pdf, dpi, recognizer.Reader, PagesInFlight,
+                                                          page => progress(new ConversionStage.CheckingSpelling(page, count)), cancellation);
+        }
+        return cleanup;
+    }
+
+    /// Marker re-reads for OCR that came from elsewhere (the prototype's JSON), from `pdf`'s pages.
+    /// `Convert` makes them during OCR instead.
+    public void ReadMarkers(List<OcrPage> pages, PdfSource pdf, double dpi)
+    {
+        for (int p = 0; p < pages.Count; p++)
+        {
+            var image = pdf.Render(p, dpi);
+            foreach (var line in pages[p].Lines) line.MarkedReading = NoteMarkers.MarkedReading(image, line.Box, recognizer.Reader);
+        }
+    }
+
+    /// Layout and EPUB from OCR pages. The book's title is its detected title page, else `title`.
+    public static (List<Block> Blocks, string Title) WriteBook(List<OcrPage> pages, string output, string title, string author = "",
+                                                              byte[]? coverPng = null)
+    {
+        var blocks = Layout.Analyze(pages);
+        title = blocks.FirstOrDefault(b => b.Kind == BlockKind.Title)?.PlainText ?? title;
+        EpubWriter.Write(blocks, output, title, author, coverPng);
+        return (blocks, title);
+    }
+
+    /// OCR of one page image, for comparing with the Python pipeline on identical pixels.
+    public OcrPage Recognize(PageImage page) => recognizer.Recognize(page);
+
+    public void Dispose() => recognizer.Dispose();
+}

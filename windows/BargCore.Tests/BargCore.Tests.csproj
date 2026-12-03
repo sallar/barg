@@ -1,0 +1,21 @@
+<Project Sdk="MSTest.Sdk/4.5.3">
+
+  <PropertyGroup>
+    <!-- Runs on any OS; on Windows the Windows target also exercises Windows OCR builds of the core. -->
+    <TargetFrameworks>net10.0;$(WindowsTarget)</TargetFrameworks>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'windows'">
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../BargCore/BargCore.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The Mac app's fixtures: the prototype's expected outputs (mac/Scripts/make-test-vectors.py). -->
+    <None Include="../../mac/BargCore/Tests/BargCoreTests/Fixtures/*" Link="Fixtures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
