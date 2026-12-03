@@ -64,10 +64,14 @@ sealed class MainWindow : Window
             IconSource = new ImageIconSource { ImageSource = new BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory, "Assets", "Barg.png"))) },
             RightHeader = settingsButton,
         };
+        titleBar.Resources["TitleBarMinDragRegionWidth"] = 4.0;  // the title and the empty middle are still drag area
+        titleBar.LayoutUpdated += (_, _) => FitCaptionButtons(titleBar);  // the control resets it as the window changes
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(titleBar);
         // Otherwise the caption buttons keep the theme the app started in: dark on dark after a switch.
         AppWindow.TitleBar.PreferredTheme = TitleBarTheme.UseDefaultAppMode;
+        // The TitleBar control is 48 px tall; standard caption buttons are 32 and sat above the gear.
+        AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
 
         dropOverlay = new Border { Style = Styles.Get("DropOverlay"), Child = new DropWell(DropPrompt(), targeted: true), Visibility = Visibility.Collapsed };
         var body = new Grid { Children = { content, dropOverlay } };
@@ -87,7 +91,7 @@ sealed class MainWindow : Window
         root.Loaded += async (_, _) => await setup.Check();
         Content = root;
 
-        Size(720, 600, minimumWidth: 600, minimumHeight: 480);
+        Size(720, 640, minimumWidth: 600, minimumHeight: 480);  // tall enough for the whole setup page
         setup.Changed += Update;
         conversion.Changed += Update;
         Closed += (_, _) => conversion.Dispose();
@@ -273,6 +277,18 @@ sealed class MainWindow : Window
     }
 
     static void ShowInExplorer(string path) => Process.Start("explorer.exe", $"/select,\"{path}\"");
+
+    /// Puts the gear beside the minimize button. The stock title bar reserves
+    /// AppWindow.TitleBar.RightInset for the caption buttons as if it were in effective pixels,
+    /// but it is in physical ones: at 175% the gear sat about 90 pixels too far left.
+    void FitCaptionButtons(TitleBar titleBar)
+    {
+        if (titleBar.XamlRoot is null || VisualTreeHelper.GetChildrenCount(titleBar) == 0
+            || VisualTreeHelper.GetChild(titleBar, 0) is not Grid { ColumnDefinitions.Count: 12 } layout) return;
+        var rightPadding = layout.ColumnDefinitions[11];  // "RightPaddingColumn" in the control's template
+        double width = AppWindow.TitleBar.RightInset / titleBar.XamlRoot.RasterizationScale;
+        if (Math.Abs(rightPadding.Width.Value - width) > 0.5) rightPadding.Width = new GridLength(width);
+    }
 
     /// Window size in effective pixels, scaled to the display.
     void Size(int width, int height, int minimumWidth, int minimumHeight)
