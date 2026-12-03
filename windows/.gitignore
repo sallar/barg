@@ -4,3 +4,5 @@ obj/
 *.user
 # portable builds from Scripts/build-release.ps1
 artifacts/
+# release zips and notes copied back from the Windows build machine
+build/
