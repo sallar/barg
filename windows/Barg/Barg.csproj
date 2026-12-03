@@ -19,6 +19,9 @@
     <WindowsPackageType>None</WindowsPackageType>
     <!-- Off on a Mac, which only compiles the app (merging manifests and resources needs Windows tools). -->
     <WindowsAppSDKSelfContained>$([MSBuild]::IsOSPlatform('Windows'))</WindowsAppSDKSelfContained>
+    <!-- Publishes the app's own resource index (Barg.pri), which dotnet publish otherwise leaves out:
+         without it XAML can't start and the app exits with 0xC000027B. -->
+    <EnableMsixTooling>$([MSBuild]::IsOSPlatform('Windows'))</EnableMsixTooling>
     <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
     <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant())</RuntimeIdentifier>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>

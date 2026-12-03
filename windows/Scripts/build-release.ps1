@@ -12,6 +12,7 @@ Set-Location (Join-Path $PSScriptRoot "..")
 
 $version = (dotnet msbuild Barg\Barg.csproj -getProperty:Version).Trim()
 New-Item -ItemType Directory -Force artifacts | Out-Null
+$packages = (dotnet nuget locals global-packages --list) -replace "^global-packages: ", ""
 foreach ($a in $Arch) {
     $out = "artifacts\Barg-$version-win-$a"
     Remove-Item -Recurse -Force $out, "$out.zip" -ErrorAction SilentlyContinue
@@ -20,6 +21,18 @@ foreach ($a in $Arch) {
     if ($LASTEXITCODE -ne 0) { throw "publish for $a failed" }
     # Debug symbols and an import library (ONNX Runtime's 21 MB Azure provider .lib) that nothing loads.
     Get-ChildItem $out -Recurse -Include *.pdb, *.lib | Remove-Item
+    # The licences of what the zip redistributes, beside Barg's own.
+    New-Item -ItemType Directory "$out\Licenses" | Out-Null
+    Copy-Item ..\LICENSE "$out\Licenses\Barg-LICENSE.txt"
+    Copy-Item ..\NOTICE.md "$out\Licenses\NOTICE.md"
+    foreach ($file in @(
+            @("microsoft.ml.onnxruntime", "LICENSE", "ONNXRuntime-LICENSE.txt"),
+            @("microsoft.ml.onnxruntime", "ThirdPartyNotices.txt", "ONNXRuntime-ThirdPartyNotices.txt"),
+            @("microsoft.windowsappsdk.winui", "license.txt", "WindowsAppSDK-LICENSE.txt"),
+            @("microsoft.windowsappsdk.winui", "NOTICE.txt", "WindowsAppSDK-NOTICE.txt"))) {
+        $package = Get-ChildItem (Join-Path $packages $file[0]) -Directory | Sort-Object { [version]$_.Name } | Select-Object -Last 1
+        Copy-Item (Join-Path $package.FullName $file[1]) "$out\Licenses\$($file[2])"
+    }
     Compress-Archive -Path "$out\*" -DestinationPath "$out.zip"
     "{0}  {1:N1} MB" -f "$out.zip", ((Get-Item "$out.zip").Length / 1MB)
 }
