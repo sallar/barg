@@ -35,6 +35,7 @@ public sealed class PageRecognizer : IDisposable
 
     public PageRecognizer(InstalledModels models, bool fastReader = false, int threadsPerSession = 1)
     {
+        OnnxRuntimeLibrary.EnsureLoaded();
         // Sessions run several pages at once; each keeps to its own threads instead of the whole machine.
         var options = new SessionOptions { IntraOpNumThreads = threadsPerSession, InterOpNumThreads = 1 };
         detectors = [(Detector.Main, new InferenceSession(models.Detector(Detector.Main), options)),

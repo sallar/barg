@@ -86,11 +86,24 @@ static partial class LatinLines
         if (FindLanguage() is not { } language || Windows.Media.Ocr.OcrEngine.TryCreateFromLanguage(language) is not { } engine) return null;
         return async image =>
         {
-            using var bitmap = ToSoftwareBitmap(Fit(image, (int)Windows.Media.Ocr.OcrEngine.MaxImageDimension));
+            using var bitmap = ToSoftwareBitmap(Fit(WithBorder(image), (int)Windows.Media.Ocr.OcrEngine.MaxImageDimension));
             var result = await engine.RecognizeAsync(bitmap);
             // The pieces it finds, left to right.
             return string.Join(" ", result.Lines.OrderBy(l => l.Words.Count > 0 ? l.Words[0].BoundingRect.X : 0).Select(l => l.Text));
         };
+    }
+
+    /// Windows OCR drops letters at the edge of a tight crop («prose.» read as «rose.»): white paper
+    /// around the line, as wide as the line is tall, gives it room.
+    static PageImage WithBorder(PageImage image)
+    {
+        int border = image.Height;
+        int width = image.Width + 2 * border, height = image.Height + 2 * border;
+        var rgb = new byte[width * height * 3];
+        Array.Fill(rgb, (byte)255);
+        for (int y = 0; y < image.Height; y++)
+            Array.Copy(image.Rgb, 3 * y * image.Width, rgb, 3 * ((y + border) * width + border), 3 * image.Width);
+        return new PageImage(width, height, rgb);
     }
 
     /// Windows OCR refuses images larger than `MaxImageDimension` on either side: scale such a line down.
