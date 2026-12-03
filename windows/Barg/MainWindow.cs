@@ -1,0 +1,288 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using BargCore;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.Windows.Storage.Pickers;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Graphics;
+using Windows.Storage;
+using Windows.System;
+
+namespace Barg;
+
+/// Barg's one window: model setup, then the drop well, progress, the finished book or an error.
+sealed class MainWindow : Window
+{
+    enum Screen { Checking, Setup, Idle, Running, Finished, Failed }
+
+    readonly ModelSetup setup;
+    readonly Conversion conversion;
+    readonly AppSettings settings;
+    readonly nint handle;
+    readonly ContentControl content = new()
+    {
+        HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        VerticalContentAlignment = VerticalAlignment.Stretch,
+        ContentTransitions = [new ContentThemeTransition()],
+    };
+    readonly Border dropOverlay;
+    Screen? shown;
+    SetupView? setupView;
+    RunningView? runningView;
+    DropWell? idleWell;
+    string? waitingPdf;  // opened before the model was checked
+    bool wasRunning;
+
+    public MainWindow(ModelSetup setup, Conversion conversion, AppSettings settings, string? pdf)
+    {
+        this.setup = setup;
+        this.conversion = conversion;
+        this.settings = settings;
+        waitingPdf = pdf;
+        handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
+
+        Title = "Barg";
+        SystemBackdrop = new MicaBackdrop();
+        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Barg.ico"));
+        var settingsButton = new Button
+        {
+            Content = new FontIcon { Glyph = "", FontSize = 16 },
+            Style = Styles.Get("TitleBarButton"),
+        };
+        ToolTipService.SetToolTip(settingsButton, "Settings");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(settingsButton, "Settings");
+        settingsButton.Click += async (_, _) => await new SettingsDialog(Content.XamlRoot, settings, setup, conversion).ShowAsync();
+        var titleBar = new TitleBar
+        {
+            Title = "Barg",
+            IconSource = new ImageIconSource { ImageSource = new BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory, "Assets", "Barg.png"))) },
+            RightHeader = settingsButton,
+        };
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(titleBar);
+        // Otherwise the caption buttons keep the theme the app started in: dark on dark after a switch.
+        AppWindow.TitleBar.PreferredTheme = TitleBarTheme.UseDefaultAppMode;
+
+        dropOverlay = new Border { Style = Styles.Get("DropOverlay"), Child = new DropWell(DropPrompt(), targeted: true), Visibility = Visibility.Collapsed };
+        var body = new Grid { Children = { content, dropOverlay } };
+        Grid.SetRow(body, 1);
+        var root = new Grid
+        {
+            RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition() },
+            Children = { titleBar, body },
+            AllowDrop = true,
+        };
+        root.DragOver += OnDragOver;
+        root.DragLeave += (_, _) => ShowTargeted(false);
+        root.Drop += OnDrop;
+        var open = new KeyboardAccelerator { Modifiers = VirtualKeyModifiers.Control, Key = VirtualKey.O };
+        open.Invoked += (_, e) => { e.Handled = true; ChoosePdf(); };
+        root.KeyboardAccelerators.Add(open);
+        root.Loaded += async (_, _) => await setup.Check();
+        Content = root;
+
+        Size(720, 600, minimumWidth: 600, minimumHeight: 480);
+        setup.Changed += Update;
+        conversion.Changed += Update;
+        Closed += (_, _) => conversion.Dispose();
+        Update();
+    }
+
+    void Update()
+    {
+        if (setup.Models is not null && waitingPdf is { } pdf)
+        {
+            waitingPdf = null;
+            Convert(pdf);  // raises Changed, which comes back here
+            return;
+        }
+
+        switch (setup.Current)
+        {
+            case ModelSetup.Phase.Checking:
+                Show(Screen.Checking, () => new StackPanel
+                {
+                    Spacing = 12,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children = { new ProgressRing { IsActive = true }, new TextBlock { Text = "Checking the reading model…", Style = Styles.Get("SecondaryBody") } },
+                });
+                break;
+            case ModelSetup.Phase.Ready:
+                ShowConversion();
+                break;
+            default:
+                Show(Screen.Setup, () => setupView = new SetupView(setup));
+                setupView!.Update();
+                break;
+        }
+
+        // Keep the PC awake while converting, and ask for attention when a long conversion ends.
+        if (conversion.IsRunning != wasRunning)
+        {
+            Native.SetThreadExecutionState(conversion.IsRunning ? Native.KeepRunning | Native.KeepSystemAwake : Native.KeepRunning);
+            if (wasRunning && conversion.Current is Conversion.Phase.Finished && Native.GetForegroundWindow() != handle)
+            {
+                var flash = new Native.FlashInfo
+                {
+                    Size = (uint)System.Runtime.InteropServices.Marshal.SizeOf<Native.FlashInfo>(),
+                    Window = handle,
+                    Flags = Native.FlashTray | Native.FlashUntilForeground,
+                };
+                Native.FlashWindowEx(ref flash);
+            }
+            wasRunning = conversion.IsRunning;
+        }
+    }
+
+    void ShowConversion()
+    {
+        switch (conversion.Current)
+        {
+            case Conversion.Phase.Idle:
+                Show(Screen.Idle, () => idleWell = new DropWell(EmptyPrompt(), targeted: false));
+                break;
+            case Conversion.Phase.Running { Run: var run }:
+                Show(Screen.Running, () => runningView = new RunningView(run, conversion.Cancel));
+                runningView!.Update(run);
+                break;
+            case Conversion.Phase.Finished finished:
+                Show(Screen.Finished, () => new ResultView(finished, OpenBook, ShowInExplorer, ChoosePdf));
+                break;
+            case Conversion.Phase.Failed failed:
+                Show(Screen.Failed, () => new DropWell(FailedPrompt(failed), targeted: false));
+                break;
+        }
+    }
+
+    void Show(Screen screen, Func<UIElement> make)
+    {
+        if (shown == screen) return;
+        shown = screen;
+        content.Content = make();
+    }
+
+    async void ChoosePdf()
+    {
+        if (setup.Models is null || conversion.IsRunning) return;
+        var picker = new FileOpenPicker(AppWindow.Id) { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
+        picker.FileTypeFilter.Add(".pdf");
+        if (await picker.PickSingleFileAsync() is { } file) Convert(file.Path);
+    }
+
+    void Convert(string pdf)
+    {
+        if (setup.Models is not { } models)
+        {
+            waitingPdf = pdf;
+            return;
+        }
+        conversion.Convert(pdf, models, settings.CheckSpelling, settings.FastReader);
+    }
+
+    // MARK: Drag and drop
+
+    bool CanDrop => setup.Models is not null && !conversion.IsRunning;
+
+    async void OnDragOver(object sender, DragEventArgs e)
+    {
+        if (!CanDrop || !e.DataView.Contains(StandardDataFormats.StorageItems))
+        {
+            e.AcceptedOperation = DataPackageOperation.None;
+            return;
+        }
+        var deferral = e.GetDeferral();
+        bool pdf = (await e.DataView.GetStorageItemsAsync()).Any(IsPdf);
+        e.AcceptedOperation = pdf ? DataPackageOperation.Copy : DataPackageOperation.None;
+        if (pdf) e.DragUIOverride.Caption = "Convert";
+        deferral.Complete();
+        ShowTargeted(pdf);
+    }
+
+    async void OnDrop(object sender, DragEventArgs e)
+    {
+        ShowTargeted(false);
+        if (!CanDrop || !e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        if ((await e.DataView.GetStorageItemsAsync()).FirstOrDefault(IsPdf) is StorageFile file) Convert(file.Path);
+    }
+
+    static bool IsPdf(IStorageItem item) => item is StorageFile && item.Path.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
+
+    /// The empty window's well lights up; over a finished book or an error, the same well covers it.
+    void ShowTargeted(bool targeted)
+    {
+        if (shown == Screen.Idle && idleWell is not null)
+        {
+            idleWell.Targeted = targeted;
+            idleWell.Prompt = targeted ? DropPrompt() : EmptyPrompt();
+        }
+        else dropOverlay.Visibility = targeted && shown is Screen.Finished or Screen.Failed ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    // MARK: Prompts
+
+    UIElement EmptyPrompt()
+    {
+        var choose = new Button { Content = "Choose PDF…", Style = Styles.Get("AccentButtonStyle") };
+        choose.Click += (_, _) => ChoosePdf();
+        return Ui.Prompt(new FontIcon { Glyph = "", FontSize = 40, Style = Styles.Get("SecondaryIcon") },
+                         "Drop a Persian PDF",
+                         "Barg reads a scanned or digital book and saves a right-to-left EPUB next to it.",
+                         choose);
+    }
+
+    static UIElement DropPrompt() =>
+        Ui.Prompt(new FontIcon { Glyph = "", FontSize = 40, Style = Styles.Get("AccentIcon") },
+                  "Release to Convert", "The EPUB is saved next to the PDF.");
+
+    UIElement FailedPrompt(Conversion.Phase.Failed failed)
+    {
+        var again = new Button { Content = "Try Again", Style = Styles.Get("AccentButtonStyle") };
+        again.Click += (_, _) => Convert(failed.Pdf);
+        var another = new Button { Content = "Choose Another PDF…" };
+        another.Click += (_, _) => ChoosePdf();
+        Ui.FocusWhenLoaded(again);
+        var message = new TextBlock
+        {
+            Text = failed.Message,
+            Style = Styles.Get("SecondaryBody"),
+            TextAlignment = TextAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+            IsTextSelectionEnabled = true,
+            MaxWidth = 480,
+        };
+        return Ui.Prompt(new FontIcon { Glyph = "", FontSize = 40, Style = Styles.Get("CriticalIcon") },
+                         $"Couldn’t Convert “{Path.GetFileName(failed.Pdf)}”", message,
+                         new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { again, another } });
+    }
+
+    // MARK: Files
+
+    /// Opens the EPUB in the app Windows uses for .epub files (with none set, Windows asks which app);
+    /// if the shell can't open it at all, shows it in File Explorer.
+    void OpenBook(string epub)
+    {
+        try { Process.Start(new ProcessStartInfo(epub) { UseShellExecute = true }); }
+        catch (Win32Exception) { ShowInExplorer(epub); }
+    }
+
+    static void ShowInExplorer(string path) => Process.Start("explorer.exe", $"/select,\"{path}\"");
+
+    /// Window size in effective pixels, scaled to the display.
+    void Size(int width, int height, int minimumWidth, int minimumHeight)
+    {
+        double scale = Native.GetDpiForWindow(handle) / 96.0;
+        AppWindow.Resize(new SizeInt32((int)(width * scale), (int)(height * scale)));
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            presenter.PreferredMinimumWidth = (int)(minimumWidth * scale);
+            presenter.PreferredMinimumHeight = (int)(minimumHeight * scale);
+        }
+    }
+}

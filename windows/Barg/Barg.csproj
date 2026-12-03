@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- WinUI 3 with no XAML pages: the views are built in C# (so the Mac can compile them), and
+       Styles.xaml holds the few theme-aware styles, loaded at run time. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>$(WindowsTarget)</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <UseWinUI>true</UseWinUI>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>Barg</RootNamespace>
+    <AssemblyName>Barg</AssemblyName>
+    <Version>0.1.0</Version>
+    <Product>Barg</Product>
+    <ApplicationIcon>Assets\Barg.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Unpackaged, carrying its own Windows App SDK: a portable folder that runs without installing anything. -->
+    <WindowsPackageType>None</WindowsPackageType>
+    <!-- Off on a Mac, which only compiles the app (merging manifests and resources needs Windows tools). -->
+    <WindowsAppSDKSelfContained>$([MSBuild]::IsOSPlatform('Windows'))</WindowsAppSDKSelfContained>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant())</RuntimeIdentifier>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Only the WinUI and Foundation parts of the Windows App SDK: the full package also brings
+         Windows ML, whose own onnxruntime.dll would clash with BargCore's. -->
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.0" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Foundation" Version="2.7.0" />
+    <ProjectReference Include="..\BargCore\BargCore.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Page Remove="Styles.xaml" />
+    <EmbeddedResource Include="Styles.xaml" LogicalName="Styles.xaml" />
+    <Content Include="Assets\Barg.ico;Assets\Barg.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
