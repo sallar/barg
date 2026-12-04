@@ -251,6 +251,14 @@ powershell -File Scripts\build-release.ps1               # artifacts\Barg-<versi
 folder (about 85–90 MB zipped): .NET, the Windows App SDK, ONNX Runtime and
 PDFium are inside, with their licences in `Licenses\`. It is unsigned and is
 never uploaded anywhere; the `PUBLISH=1` release flow is the Mac's only.
+The zips are written with Windows' `tar.exe`: in Windows PowerShell,
+`Compress-Archive` and `ZipFile` put `\` in entry names, which other unzippers
+reject.
+
+The Visual C++ runtime isn't bundled. App-local copies of its DLLs may only
+come from a licensed Visual Studio's `VC\Redist` folder, and Microsoft
+recommends the central installer so the DLLs get security updates. Barg
+detects a missing runtime and links to Microsoft's download.
 
 ### For testers (Windows)
 
@@ -274,14 +282,19 @@ prototype:
 - **Release zips:** started with no .NET installed, both convert
   scanned-hard (5 pages) to the same EPUB. From launch to the saved EPUB:
   6.8 s for ARM64 and 11.7 s for x64 under emulation, including start-up and
-  loading the model. OCR alone takes 0.35–1.4 s per page on this VM.
+  loading the model. OCR alone takes 0.35–1.4 s per page on this VM. An
+  81-page synthetic book takes about 38 s on ARM64. Each zip has the licences
+  of everything it redistributes in `Licenses\`, PDFium's 19 included.
+- **Without the Visual C++ runtime:** with it uninstalled, both zips start and
+  show Barg's message asking for it, with no crash and no fallback to
+  System32's ONNX Runtime.
 - **The app:** every screen in light and dark, switching theme while running,
-  the model download, Ctrl+O, Open EPUB, Show in File Explorer, and the
-  taskbar flash when a book finishes in the background.
+  the model download, Ctrl+O, dropping a PDF from File Explorer, Open EPUB,
+  Show in File Explorer, and the taskbar flash when a book finishes in the
+  background.
 
-Not checked yet: the download progress bar, Cancel during a conversion, drag
-and drop, high contrast, an x64 PC, Windows 10, and SmartScreen on a
-downloaded zip.
+Not checked yet: the download progress bar, Cancel during a conversion, high
+contrast, an x64 PC, Windows 10, and SmartScreen on a downloaded zip.
 
 ### Windows quirks worth knowing
 

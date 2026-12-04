@@ -4,32 +4,55 @@
 
 ![Barg reading a Persian book](docs/images/barg.png)
 
-Barg is a free Mac app that converts Persian PDF books, scanned or digital,
-into right-to-left EPUB e-books. The text reflows to fit your screen, so you
+Barg is a free app for Mac and Windows that converts Persian PDF books,
+scanned or digital, into right-to-left EPUB e-books. The text reflows to fit your screen, so you
 can read comfortably in Apple Books on a Mac, iPhone or iPad, or on any
 e-reader: change the font size, search, highlight and take notes.
 
 ## Download
 
 Get the latest version from **[Releases](https://github.com/sallar/barg/releases/latest)**.
-Open the zip and drag **Barg** to your Applications folder.
 
-You need a Mac with Apple Silicon (M1 or later) and macOS 15 or later.
+### Mac
 
-A Windows version is being tested. It isn't on the Releases page yet; developers
-can build it from `windows/` (see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)).
+Download `Barg-<version>.zip`, open it and drag **Barg** to your Applications
+folder. You need a Mac with Apple Silicon (M1 or later) and macOS 15 or later.
+
+### Windows
+
+Download the zip for your PC:
+
+- `Barg-<version>-win-x64.zip` for most PCs (Intel or AMD).
+- `Barg-<version>-win-arm64.zip` for PCs with an ARM processor, such as
+  Snapdragon. Not sure? Open **Settings → System → About** and look at
+  *System type*.
+
+Right-click the zip, choose **Extract All…**, and put the folder anywhere you
+like, for example in Documents. Then open **Barg.exe** in that folder. Nothing
+gets installed. Barg is made for Windows 11; Windows 10 (version 1809 or
+later) should work too.
+
+Barg isn't signed yet, so the first time you open it Windows says **"Windows
+protected your PC"**. Click **More info**, then **Run anyway**. If Barg says it
+needs the Microsoft Visual C++ Redistributable, install it from
+[Microsoft](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)
+and open Barg again.
+
+![Barg for Windows reading a Persian book, in dark and light mode](docs/images/barg-windows.png)
 
 ## How to use it
 
 1. **Open Barg.** The first time, it asks to download its reading model
-   (about 20 MB). This happens only once.
+   (about 20 MB on a Mac, 47 MB on Windows). This happens only once.
 2. **Drop a PDF** onto the window, or click **Choose PDF…**
-3. **Wait a moment** while Barg reads each page. A 120-page book takes about
-   20 seconds.
-4. **Click Open in Books.** The EPUB is saved next to your PDF.
+3. **Wait a moment** while Barg reads each page. On a recent Mac, a 120-page
+   book takes about 20 seconds. On Windows it depends more on the PC.
+4. **Open the book.** The EPUB is saved next to your PDF. On a Mac, click
+   **Open in Books**. On Windows, click **Open EPUB** to open it in your e-book
+   app.
 
-You can also drop a PDF on Barg's icon in the Dock, or open a PDF with Barg
-from Finder.
+On a Mac you can also drop a PDF on Barg's icon in the Dock, or open a PDF
+with Barg from Finder.
 
 ![Barg checking spelling, in dark and light mode](docs/images/barg-light-dark.png)
 
@@ -40,9 +63,10 @@ from Finder.
 - Rebuilds paragraphs, chapters and headings, with a table of contents.
 - Removes page numbers and running headers.
 - Turns footnotes into notes you can tap.
-- Reads Latin-script names and titles with macOS's own text recognition.
+- Reads Latin-script names and titles with the text recognition built into
+  macOS or Windows.
 
-## Your books stay on your Mac
+## Your books stay on your computer
 
 Everything happens on your computer. Barg never uploads your books. The only
 thing it downloads is its reading model, once, and only after you agree.
