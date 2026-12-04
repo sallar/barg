@@ -319,11 +319,13 @@ prototype:
   drop page. Silent install and uninstall work the same, and the folder is
   removed even after installing over an earlier copy. The UI, Settings
   included, looks right with only the English and Persian language folders.
-  The first conversion after installing took longer (23 s on ARM64, 58 s for
-  x64); later ones took the times above.
+  Twice, the first conversion after installing took longer (23 s on ARM64,
+  58 s for x64), for no clear reason; a third took 5.7 s, and later ones the
+  times above.
 - **Without the Visual C++ runtime:** the installer offers it, downloads
   Microsoft's 14.52 runtime and installs it once Windows' permission prompt is
-  accepted, after which Barg converts. With the prompt declined, Barg still
+  accepted, after which Barg converts (in the wizard and in a silent install).
+  With the prompt declined, Barg still
   installs and shows its own message asking for the runtime, with no crash and
   no fallback to System32's ONNX Runtime.
 - **The app:** every screen in light and dark, switching theme while running,
