@@ -101,7 +101,7 @@ Developer ID". The ad-hoc build works too.
 The notarized zip opens normally: unzip it, move `Barg.app` to Applications
 and open it. Only an ad-hoc build (`ADHOC=1`) is blocked the first time:
 
-1. Unzip `Barg-0.1.0.zip` and move `Barg.app` to Applications.
+1. Unzip `Barg-<version>-mac.zip` and move `Barg.app` to Applications.
 2. Open it. macOS says it can't verify the app. Click **Done**.
 3. Open **System Settings → Privacy & Security**, scroll to *Security*, and
    click **Open Anyway** next to "Barg was blocked". Confirm with your password,

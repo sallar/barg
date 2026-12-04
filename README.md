@@ -15,7 +15,7 @@ Get the latest version from **[Releases](https://github.com/sallar/barg/releases
 
 ### Mac
 
-Download `Barg-<version>.zip`, open it and drag **Barg** to your Applications
+Download `Barg-<version>-mac.zip`, open it and drag **Barg** to your Applications
 folder. You need a Mac with Apple Silicon (M1 or later) and macOS 15 or later.
 
 ### Windows
