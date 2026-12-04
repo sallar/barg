@@ -265,7 +265,8 @@ The installer:
 - Clears the program folder before installing over an earlier version, and
   closes a running Barg first, through Restart Manager.
 - On uninstall, asks whether to remove `%LOCALAPPDATA%\Barg` (the model and
-  settings). The default is No, and a silent uninstall keeps them.
+  settings). The default is No. A silent uninstall (`/VERYSILENT`) still asks;
+  with `/SUPPRESSMSGBOXES` too it keeps them.
 - Offers Microsoft's Visual C++ runtime only if it's missing or older than
   14.44, the toolset ONNX Runtime 1.32 was linked with. It downloads it from
   `aka.ms/vc14`, runs it only if Windows finds it validly signed by Microsoft,
@@ -307,15 +308,19 @@ prototype:
   VM. An 81-page synthetic book takes about 38 s on ARM64. The install folder
   has the licences of everything it redistributes in `Licenses\`, PDFium's 19
   and Inno Setup's included.
-- **The installer (0.2.1):** every page, with no administrator prompt. It
+- **The installer (0.2.1):** every page, in light and dark mode, with no
+  administrator prompt. It
   installs the ARM64 build on ARM64, or the x64 build with `/arch=x64`, and
   each converts scanned-hard. It adds the Start menu and desktop shortcuts and
   the HKCU Add/Remove Programs entry. Installing over a running Barg closes it
   without a reboot, and switching architecture leaves no files of the other
   one. The uninstaller removes the program files, shortcuts and entry, and
   keeps the model when you answer No. Reinstalled, Barg opens straight to its
-  drop page. The UI, Settings included, looks right with only the English and
-  Persian language folders.
+  drop page. Silent install and uninstall work the same, and the folder is
+  removed even after installing over an earlier copy. The UI, Settings
+  included, looks right with only the English and Persian language folders.
+  The first conversion after installing took longer (23 s on ARM64, 58 s for
+  x64); later ones took the times above.
 - **Without the Visual C++ runtime:** the installer offers it, downloads
   Microsoft's 14.52 runtime and installs it once Windows' permission prompt is
   accepted, after which Barg converts. With the prompt declined, Barg still
@@ -327,8 +332,8 @@ prototype:
   background.
 
 Not checked yet: the download progress bar, Cancel during a conversion, high
-contrast, an x64 PC, Windows 10, SmartScreen on the downloaded installer, the
-installer in dark mode, a Windows display language other than English (the UI
+contrast, an x64 PC, Windows 10, SmartScreen on the downloaded installer, a
+Windows display language other than English (the UI
 falls back to WinUI's English strings), and a failed or tampered Visual C++
 download.
 

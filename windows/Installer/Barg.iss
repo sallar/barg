@@ -52,6 +52,9 @@ UninstallDisplayName=Barg
 WizardStyle=modern dynamic windows11
 WizardImageFile=WizardImage-*.png
 WizardSmallImageFile=WizardSmall-*.png
+; The same transparent images in dark mode, instead of Inno's own dark artwork.
+WizardImageFileDynamicDark=WizardImage-*.png
+WizardSmallImageFileDynamicDark=WizardSmall-*.png
 
 OutputDir=..\artifacts
 OutputBaseFilename=Barg-{#AppVersion}-windows-setup
@@ -125,9 +128,13 @@ end;
 function SignedByMicrosoft(const Path: String): Boolean;
 var
   Code: Integer;
+  Quoted: String;
 begin
+  // A PowerShell single-quoted string, with any ' in the path doubled.
+  Quoted := Path;
+  StringChangeEx(Quoted, '''', '''''', True);
   Result := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-    '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$s = Get-AuthenticodeSignature -LiteralPath ''' + Path + '''; ' +
+    '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$s = Get-AuthenticodeSignature -LiteralPath ''' + Quoted + '''; ' +
     'if ($s.Status -eq ''Valid'' -and $s.SignerCertificate.Subject -like ''*O=Microsoft Corporation*'') { exit 0 } else { exit 1 }"',
     '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
 end;
