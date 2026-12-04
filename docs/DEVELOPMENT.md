@@ -262,8 +262,15 @@ The installer:
   administrator prompt, in `%LOCALAPPDATA%\Programs\Barg`. It adds a Start menu
   shortcut, an optional desktop shortcut and an Add/Remove Programs entry
   under HKCU.
-- Clears the program folder before installing over an earlier version, and
-  closes a running Barg first, through Restart Manager.
+- Updates an earlier install: a newer installer finds it by its `AppId` and
+  installs into the same folder, with one Add/Remove Programs entry showing
+  the new version. **Never change the `AppId` in `Barg.iss`**, or the next
+  installer will add a second Barg instead of updating the first. Before
+  copying, it closes a running Barg through Restart Manager and clears the
+  program folder, so no files of the old version are left behind. The model
+  and settings in `%LOCALAPPDATA%\Barg` are outside it and stay. Barg doesn't
+  check for updates itself; people get a new version by running its
+  installer.
 - On uninstall, asks whether to remove `%LOCALAPPDATA%\Barg` (the model and
   settings). The default is No. A silent uninstall (`/VERYSILENT`) still asks;
   with `/SUPPRESSMSGBOXES` too it keeps them.
@@ -314,7 +321,11 @@ prototype:
   each converts scanned-hard. It adds the Start menu and desktop shortcuts and
   the HKCU Add/Remove Programs entry. Installing over a running Barg closes it
   without a reboot, and switching architecture leaves no files of the other
-  one. The uninstaller removes the program files, shortcuts and entry, and
+  one. Upgrading from 0.2.0 (the published ARM64 app wrapped in a throwaway
+  0.2.0 installer, left running) closed it and left one Add/Remove entry at
+  0.2.1, a folder identical to the 0.2.1 build with none of 0.2.0's 89
+  language folders, and the model; Barg then converted, and uninstalling
+  left only the model. The uninstaller removes the program files, shortcuts and entry, and
   keeps the model when you answer No. Reinstalled, Barg opens straight to its
   drop page. Silent install and uninstall work the same, and the folder is
   removed even after installing over an earlier copy. The UI, Settings
