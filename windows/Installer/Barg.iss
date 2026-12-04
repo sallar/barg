@@ -5,6 +5,11 @@
 ; model and settings in %LOCALAPPDATA%\Barg belong to the app, not the installer, and are kept
 ; on uninstall unless the user asks to remove them.
 ;
+; If the Microsoft Visual C++ runtime that ONNX Runtime needs is missing or too old, Setup offers
+; to download Microsoft's own installer for it, checks its signature and runs it. Only that step
+; asks for administrator rights. Declining it, or a failed download, still installs Barg, which
+; then explains how to get the runtime.
+;
 ; For testing, /arch=x64 installs the x64 build on an ARM64 PC (it runs under emulation).
 
 #ifndef AppVersion
@@ -62,6 +67,7 @@ FinishedLabel=Barg is installed. You can open it from the Start menu.%n%nThe fir
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "vcruntime"; Description: "Install the Microsoft Visual C++ Runtime from Microsoft (Windows asks for permission)"; GroupDescription: "Barg needs this, and it isn’t on this PC yet:"; Check: VCRuntimeMissing
 
 [InstallDelete]
 ; Clear an earlier install first, so files from another version or architecture don't linger.
@@ -81,12 +87,88 @@ Name: "{autoprograms}\Barg"; Filename: "{app}\Barg.exe"
 Name: "{autodesktop}\Barg"; Filename: "{app}\Barg.exe"; Tasks: desktopicon
 
 [Run]
+Filename: "{tmp}\vc_redist.exe"; Parameters: "/install /passive /norestart"; StatusMsg: "Installing the Microsoft Visual C++ Runtime…"; Flags: shellexec waituntilterminated skipifdoesntexist; Tasks: vcruntime
 Filename: "{app}\Barg.exe"; Description: "{cm:LaunchProgram,Barg}"; Flags: nowait postinstall skipifsilent
 
 [Code]
 function InstallArm64: Boolean;
 begin
   Result := IsArm64 and (CompareText(ExpandConstant('{param:arch|}'), 'x64') <> 0);
+end;
+
+function RuntimeArchitecture: String;
+begin
+  if InstallArm64 then Result := 'arm64' else Result := 'x64';
+end;
+
+// True if the runtime for the build being installed is missing or older than 14.44, the toolset
+// ONNX Runtime 1.32 was linked with (the runtime must be at least as new as the build tools).
+// Microsoft's installer records it in the 32-bit or the 64-bit registry view; either will do.
+function VCRuntimeMissing: Boolean;
+var
+  Key: String;
+  Installed, Major, Minor: Cardinal;
+begin
+  Key := 'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\' + RuntimeArchitecture;
+  Result := True;
+  if RegQueryDWordValue(HKLM32, Key, 'Installed', Installed) and (Installed = 1) and
+     RegQueryDWordValue(HKLM32, Key, 'Major', Major) and RegQueryDWordValue(HKLM32, Key, 'Minor', Minor) and
+     ((Major > 14) or ((Major = 14) and (Minor >= 44))) then
+    Result := False;
+  if RegQueryDWordValue(HKLM64, Key, 'Installed', Installed) and (Installed = 1) and
+     RegQueryDWordValue(HKLM64, Key, 'Major', Major) and RegQueryDWordValue(HKLM64, Key, 'Minor', Minor) and
+     ((Major > 14) or ((Major = 14) and (Minor >= 44))) then
+    Result := False;
+end;
+
+// Microsoft's installer runs only if Windows finds it validly signed by Microsoft.
+function SignedByMicrosoft(const Path: String): Boolean;
+var
+  Code: Integer;
+begin
+  Result := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$s = Get-AuthenticodeSignature -LiteralPath ''' + Path + '''; ' +
+    'if ($s.Status -eq ''Valid'' -and $s.SignerCertificate.Subject -like ''*O=Microsoft Corporation*'') { exit 0 } else { exit 1 }"',
+    '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+end;
+
+var
+  DownloadPage: TDownloadWizardPage;
+
+procedure InitializeWizard;
+begin
+  DownloadPage := CreateDownloadPage('Downloading the Visual C++ Runtime', 'Barg needs it to read pages. It comes from Microsoft.', nil);
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  Installer, Failure: String;
+begin
+  Result := True;
+  if (CurPageID <> wpReady) or not WizardIsTaskSelected('vcruntime') then Exit;
+  Installer := ExpandConstant('{tmp}\vc_redist.exe');
+  Failure := '';
+  DownloadPage.Clear;
+  // Microsoft's permanent link to the latest supported Visual C++ runtime.
+  DownloadPage.Add('https://aka.ms/vc14/vc_redist.' + RuntimeArchitecture + '.exe', 'vc_redist.exe', '');
+  DownloadPage.Show;
+  try
+    try
+      DownloadPage.Download;
+      if not SignedByMicrosoft(Installer) then
+        Failure := 'The file that was downloaded isn’t signed by Microsoft, so it won’t be run.';
+    except
+      if not DownloadPage.AbortedByUser then
+        Failure := 'It couldn’t be downloaded: ' + GetExceptionMessage;
+    end;
+  finally
+    DownloadPage.Hide;
+  end;
+  if Failure <> '' then begin
+    DeleteFile(Installer);
+    SuppressibleMsgBox('The Microsoft Visual C++ Runtime won’t be installed. ' + Failure + #13#10#13#10 +
+      'Barg will be installed anyway and explains how to get the runtime when you open it.', mbError, MB_OK, IDOK);
+  end;
 end;
 
 function IsBargFolder: Boolean;
