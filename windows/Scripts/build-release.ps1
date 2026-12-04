@@ -38,6 +38,9 @@ foreach ($a in $Arch) {
         $package = Get-ChildItem (Join-Path $packages $file[0]) -Directory | Sort-Object { [version]$_.Name } | Select-Object -Last 1
         Copy-Item (Join-Path $package.FullName $file[1]) "$out\Licenses\$($file[2])"
     }
-    Compress-Archive -Path "$out\*" -DestinationPath "$out.zip"
+    # Windows' tar, not Compress-Archive or ZipFile: in Windows PowerShell both write "\" in entry
+    # names, which breaks the zip standard and other unzippers.
+    tar.exe -a -c -f "$out.zip" -C $out @(Get-ChildItem $out -Name)
+    if ($LASTEXITCODE -ne 0) { throw "zipping $a failed" }
     "{0}  {1:N1} MB" -f "$out.zip", ((Get-Item "$out.zip").Length / 1MB)
 }
