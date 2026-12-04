@@ -20,23 +20,16 @@ folder. You need a Mac with Apple Silicon (M1 or later) and macOS 15 or later.
 
 ### Windows
 
-Download the zip for your PC:
+Download `Barg-<version>-windows-setup.exe` and open it. The same installer
+works on Intel, AMD and ARM PCs, and installs Barg just for you, without an
+administrator password. Barg is then in the Start menu, and you can remove it
+from **Settings → Apps** like any other app. Barg is made for Windows 11;
+Windows 10 (version 1809 or later) should work too.
 
-- `Barg-<version>-win-x64.zip` for most PCs (Intel or AMD).
-- `Barg-<version>-win-arm64.zip` for PCs with an ARM processor, such as
-  Snapdragon. Not sure? Open **Settings → System → About** and look at
-  *System type*.
-
-Right-click the zip, choose **Extract All…**, and put the folder anywhere you
-like, for example in Documents. Then open **Barg.exe** in that folder. Nothing
-gets installed. Barg is made for Windows 11; Windows 10 (version 1809 or
-later) should work too.
-
-Barg isn't signed yet, so the first time you open it Windows says **"Windows
-protected your PC"**. Click **More info**, then **Run anyway**. If Barg says it
-needs the Microsoft Visual C++ Redistributable, install it from
-[Microsoft](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)
-and open Barg again.
+The installer isn't signed yet, so Windows says **"Windows protected your
+PC"** when you open it. Click **More info**, then **Run anyway**. If your PC
+doesn't have the Microsoft Visual C++ Runtime that Barg needs, the installer
+offers to get it from Microsoft, and Windows asks for your permission.
 
 ![Barg for Windows reading a Persian book, in dark and light mode](docs/images/barg-windows.png)
 

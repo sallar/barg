@@ -244,29 +244,50 @@ dotnet test BargCore.Tests                               # oracle tests, on Wind
 dotnet build Barg -c Release                             # the app (Windows)
 dotnet run --project BargCli -c Release -- install-model --accept-license
 dotnet run --project BargCli -c Release -- convert book.pdf --dump   # same flags as the Mac's barg-cli
-powershell -File Scripts\build-release.ps1               # artifacts\Barg-<version>-win-x64.zip and -arm64.zip
+powershell -File Scripts\build-release.ps1               # artifacts\Barg-<version>-windows-setup.exe
 ```
 
-`build-release.ps1` publishes each architecture as a portable, self-contained
-folder (about 85–90 MB zipped): .NET, the Windows App SDK, ONNX Runtime and
-PDFium are inside, with their licences in `Licenses\`. It is unsigned and is
-never uploaded anywhere; the `PUBLISH=1` release flow is the Mac's only.
-The zips are written with Windows' `tar.exe`: in Windows PowerShell,
-`Compress-Archive` and `ZipFile` put `\` in entry names, which other unzippers
-reject.
+`build-release.ps1` needs Inno Setup 7 (`winget install JRSoftware.InnoSetup.7`;
+free under its zlib-style licence). It publishes x64 and ARM64 as
+self-contained folders (.NET, the Windows App SDK, ONNX Runtime and PDFium
+inside, with their licences in `Licenses\`), keeps only WinUI's `en-us` and
+`fa-IR` language folders (the Windows App SDK has no setting for this, and
+other languages fall back to English), and packs both into one installer,
+`Installer\Barg.iss`, of about 111 MB. It is unsigned and is never uploaded
+anywhere; the `PUBLISH=1` release flow is the Mac's only.
+
+The installer:
+
+- Installs the build that fits the PC, for the current user only, with no
+  administrator prompt, in `%LOCALAPPDATA%\Programs\Barg`. It adds a Start menu
+  shortcut, an optional desktop shortcut and an Add/Remove Programs entry
+  under HKCU.
+- Clears the program folder before installing over an earlier version, and
+  closes a running Barg first, through Restart Manager.
+- On uninstall, asks whether to remove `%LOCALAPPDATA%\Barg` (the model and
+  settings). The default is No, and a silent uninstall keeps them.
+- Offers Microsoft's Visual C++ runtime only if it's missing or older than
+  14.44, the toolset ONNX Runtime 1.32 was linked with. It downloads it from
+  `aka.ms/vc14`, runs it only if Windows finds it validly signed by Microsoft,
+  and Windows then asks for permission. Declining or a failed download still
+  installs Barg. A silent install (`/VERYSILENT`) does the same unless given
+  `/MERGETASKS="!vcruntime"`.
+- `/arch=x64` installs the x64 build on an ARM64 PC, to test it under
+  emulation.
 
 The Visual C++ runtime isn't bundled. App-local copies of its DLLs may only
 come from a licensed Visual Studio's `VC\Redist` folder, and Microsoft
-recommends the central installer so the DLLs get security updates. Barg
-detects a missing runtime and links to Microsoft's download.
+recommends the central installer so the DLLs get security updates. Barg itself
+still detects a missing runtime and links to Microsoft's download.
 
 ### For testers (Windows)
 
-1. Unzip `Barg-<version>-win-x64.zip` (or `-arm64` on an ARM PC) anywhere.
-2. Run `Barg.exe`. Because it isn't signed, Windows SmartScreen may say
-   "Windows protected your PC". Click **More info**, then **Run anyway**.
-3. If Barg says the Visual C++ runtime is missing, install it from
-   <https://aka.ms/vs/17/release/vc_redist.x64.exe> (or `vc_redist.arm64.exe`).
+1. Run `Barg-<version>-windows-setup.exe`. Because it isn't signed, Windows
+   SmartScreen may say "Windows protected your PC". Click **More info**, then
+   **Run anyway**.
+2. If the installer offers the Microsoft Visual C++ Runtime, keep it ticked.
+   Windows asks for permission to install it.
+3. Open Barg from the Start menu.
 
 ### Checked on Windows
 
@@ -279,22 +300,37 @@ prototype:
   the spelling check), scanned 0.00%, digital 0.12%, digital-hard 0.08%, all
   with 9/9 paragraphs and 3/3 headings. The 8-bit reader scores 1.16%, so it
   stays off by default.
-- **Release zips:** started with no .NET installed, both convert
+- **Release builds:** started with no .NET installed, both convert
   scanned-hard (5 pages) to the same EPUB. From launch to the saved EPUB:
-  6.8 s for ARM64 and 11.7 s for x64 under emulation, including start-up and
-  loading the model. OCR alone takes 0.35–1.4 s per page on this VM. An
-  81-page synthetic book takes about 38 s on ARM64. Each zip has the licences
-  of everything it redistributes in `Licenses\`, PDFium's 19 included.
-- **Without the Visual C++ runtime:** with it uninstalled, both zips start and
-  show Barg's message asking for it, with no crash and no fallback to
-  System32's ONNX Runtime.
+  about 5–7 s for ARM64 and 12–13 s for x64 under emulation, including
+  start-up and loading the model. OCR alone takes 0.35–1.4 s per page on this
+  VM. An 81-page synthetic book takes about 38 s on ARM64. The install folder
+  has the licences of everything it redistributes in `Licenses\`, PDFium's 19
+  and Inno Setup's included.
+- **The installer (0.2.1):** every page, with no administrator prompt. It
+  installs the ARM64 build on ARM64, or the x64 build with `/arch=x64`, and
+  each converts scanned-hard. It adds the Start menu and desktop shortcuts and
+  the HKCU Add/Remove Programs entry. Installing over a running Barg closes it
+  without a reboot, and switching architecture leaves no files of the other
+  one. The uninstaller removes the program files, shortcuts and entry, and
+  keeps the model when you answer No. Reinstalled, Barg opens straight to its
+  drop page. The UI, Settings included, looks right with only the English and
+  Persian language folders.
+- **Without the Visual C++ runtime:** the installer offers it, downloads
+  Microsoft's 14.52 runtime and installs it once Windows' permission prompt is
+  accepted, after which Barg converts. With the prompt declined, Barg still
+  installs and shows its own message asking for the runtime, with no crash and
+  no fallback to System32's ONNX Runtime.
 - **The app:** every screen in light and dark, switching theme while running,
   the model download, Ctrl+O, dropping a PDF from File Explorer, Open EPUB,
   Show in File Explorer, and the taskbar flash when a book finishes in the
   background.
 
 Not checked yet: the download progress bar, Cancel during a conversion, high
-contrast, an x64 PC, Windows 10, and SmartScreen on a downloaded zip.
+contrast, an x64 PC, Windows 10, SmartScreen on the downloaded installer, the
+installer in dark mode, a Windows display language other than English (the UI
+falls back to WinUI's English strings), and a failed or tampered Visual C++
+download.
 
 ### Windows quirks worth knowing
 
