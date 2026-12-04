@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds Barg for testers: mac/build/Barg-<version>.zip
+# Builds Barg for testers: mac/build/Barg-<version>-mac.zip
 #
 #   mac/Scripts/build-release.sh
 #       Archives with Xcode's automatic signing for your team, signs with the team's
@@ -84,7 +84,7 @@ fi
 
 codesign --verify --deep --strict --verbose=1 "$app"
 version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$app/Contents/Info.plist")
-zip="build/Barg-$version.zip"
+zip="build/Barg-$version-mac.zip"
 rm -f "$zip"
 ditto -c -k --keepParent "$app" "$zip"
 echo "$zip"
