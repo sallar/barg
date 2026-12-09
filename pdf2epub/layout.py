@@ -44,7 +44,10 @@ KASHIDA = re.compile(r"(?<=\S)[_ـ]+(?=\S)|[_ـ]{2,}")
 REF_LINES = 0.5        # a page where this share of lines ends in a page number is a TOC or index page
 HEADER_REPEAT = 3      # an edge line repeated on this many pages is a running header, whatever the book's length
 NOTE_H = 0.85          # footnote lines are set at most this x the page's text line height ...
+NOTE_PITCH = 0.88      # ... or their letters are this x narrower than the page's (box heights vary with tall letters) ...
 NOTE_START = re.compile(r"^\s*([0-9۰-۹]{1,2})\s*[.\-)–]\s*")  # ... or start with «۱.» / «1.»
+NOTE_INSIDE = re.compile(r"[.)»]\s+[0-9۰-۹]{1,2}\s*\.\s")  # ... or start a note after one ends («است. ۲. نام»)
+NOTE_ONE = re.compile(r"^\s*ا\s*\.\s")  # «۱.» read as «ا.» at the start of a small line
 NOTE_SPLIT = re.compile(r"(?:^|(?<=\s)|(?<=[^\s0-9۰-۹]))([0-9۰-۹]{1,2})\s*[.,\-)–]\s+")
 SUPERSCRIPT = "\ue000"  # left by the OCR step where it erased a superscript note marker
 NOTE_REF = re.compile("\ue001([^\ue002]+)\ue002")  # a link to a note, as layout writes it into block text
@@ -87,6 +90,7 @@ class Block:
 
 def clean_text(t: str) -> str:
     t = KASHIDA.sub("", t.translate(ARABIC_TO_PERSIAN))  # the reader marks long kashidas as "_"
+    t = t.replace("ۀٔ", "هٔ").replace("ۀ", "هٔ")  # one form for he with hamza (Bina writes «ۀٔ» or «ۀ»)
     return " ".join(t.split())
 
 
@@ -132,9 +136,17 @@ def _split_notes(pages: list[list[Line]]) -> tuple[list[list[Line]], dict[int, l
     for i, p in enumerate(pages):
         hs = sorted(l.h for l in p)
         ph = hs[len(hs) // 2] if hs else 0
+        pitches = sorted((l.x1 - l.x0) / len(l.text) for l in p if len(l.text) > 25)
+        pm = pitches[len(pitches) // 2] if pitches else 0
+
+        def small(l: Line) -> bool:
+            return l.h <= NOTE_H * ph or (len(l.text) >= 12 and (l.x1 - l.x0) / len(l.text) <= NOTE_PITCH * pm)
+
         zone = []
         for l in reversed(p):
-            if l.h <= NOTE_H * ph or NOTE_START.match(l.text):
+            if small(l) and NOTE_ONE.match(l.text):
+                l.text = NOTE_ONE.sub("۱. ", l.text)
+            if small(l) or NOTE_START.match(l.text) or NOTE_INSIDE.search(l.text):
                 zone.insert(0, l)
             else:
                 break
@@ -206,11 +218,24 @@ def _mark(text: str, page_notes: list[Block], page: int, next_note: dict[int, in
                 k += 1
             i += 1
             continue
-        m = re.match(r"[0-9۰-۹]{1,2}(?=\s|$|[»«.،:؛)])", text[i:])
-        if m and i and not text[i - 1].isspace() and not text[i - 1].isdigit() and k < len(page_notes):
+        # a note number glued to the end of a word: before a space or punctuation («است.۱»), or
+        # before the next word or bracket when the reader keeps a raised number on the line
+        # («نویسنده۱(», «»۳نوشته»); only the page's next expected note number counts
+        m = re.match(r"[0-9۰-۹]{1,2}(?=\s|$|[»«.،:؛)(\[\]]|[\u0621-\u064a\u067e\u0686\u0698\u06a9\u06af\u06cc])", text[i:])
+        glued = m and i and not text[i - 1].isspace() and not text[i - 1].isdigit()
+        # or glued to the start of the next word, which no real number is («در خانه ۱ماند»,
+        # «سفر» ۲در»): it belongs to the word before
+        moved = (m and not glued and i >= 2 and text[i - 1] == " " and not text[i - 2].isspace()
+                 and not text[i - 2].isdigit()
+                 and re.match(r"[\u0621-\u064a\u067e\u0686\u0698\u06a9\u06af\u06cc(]", text[i + len(m.group()):i + len(m.group()) + 1]))
+        if (glued or moved) and k < len(page_notes):
             n = int(m.group().translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789")))
-            if n == page_notes[k].level:
-                out.append(ref(k)); k += 1; i += len(m.group())
+            # the next expected note, or a later one when an earlier marker was lost
+            later = next((j for j in range(k, len(page_notes)) if page_notes[j].level == n), None)
+            if later is not None:
+                if moved:
+                    out.pop()
+                out.append(ref(later) + (" " if moved else "")); k = later + 1; i += len(m.group())
                 continue
         out.append(c)
         i += 1
@@ -256,7 +281,10 @@ def analyze(ocr: dict) -> list[Block]:
 
     def is_heading(l: Line) -> bool:
         left, right = margins[l.page]
-        return l.h >= HEADING_H * body_h and (l.x1 - l.x0) < 0.85 * (right - left)
+        # a heading doesn't end a sentence: a short last line («نمی‌کردم.») can look tall when the
+        # detector's box takes in its tall letters
+        return (l.h >= HEADING_H * body_h and (l.x1 - l.x0) < 0.85 * (right - left)
+                and not re.sub(r"[\s0-9۰-۹\ue000]+$", "", l.text).endswith((".", "،", "؛")))
 
     def is_centered(l: Line) -> bool:
         left, right = margins[l.page]

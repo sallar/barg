@@ -52,10 +52,33 @@ public struct Converter: Sendable {
     /// Pages processed at once. On an M4 Max, 1 → 8 pages took OCR from 0.18 to 0.031 s per page;
     /// more gained nothing.
     static let pagesInFlight = min(8, max(2, ProcessInfo.processInfo.activeProcessorCount / 2))
-    private let recognizer: PageRecognizer
+    /// The reading model: Bina's detectors, router and reader, or Ketab OCR's detector and reader.
+    private enum Reader: Sendable {
+        case bina(PageRecognizer)
+        case ketab(KetabPages)
+    }
 
+    private let reader: Reader
+
+    /// The installed reading model: Bina 0.4 Microscopy, or Ketab OCR on Core ML (CPU).
     public init(models: InstalledModels) throws {
-        recognizer = try PageRecognizer(models: models)
+        switch models.model {
+        case .bina: reader = .bina(try PageRecognizer(models: models))
+        case .ketab: reader = .ketab(KetabPages(runtime: try KetabCoreML(detector: models.ketabDetector, reader: models.ketabReader,
+                                                                                     alphabet: models.ketabAlphabet)))
+        }
+    }
+
+    /// Ketab OCR, on the given runtime.
+    public init(ketab runtime: any KetabRuntime) {
+        reader = .ketab(KetabPages(runtime: runtime))
+    }
+
+    private var scorer: any LineScoring {
+        switch reader {
+        case .bina(let recognizer): recognizer.reader
+        case .ketab(let pages): pages
+        }
     }
 
     /// Runs off the caller's actor; checks for cancellation between pages.
@@ -73,7 +96,7 @@ public struct Converter: Sendable {
             var next = 0, done = 0
             func submit() {
                 let index = next, image = source.render(page: index, dpi: options.dpi)
-                group.addTask { [recognizer] in (index, try await recognizer.recognize(image)) }
+                group.addTask { [self] in (index, try await recognize(image)) }
                 next += 1
             }
             while next < min(Self.pagesInFlight, count) { submit() }
@@ -105,14 +128,17 @@ public struct Converter: Sendable {
                       progress: @escaping @Sendable (ConversionStage) -> Void = { _ in }) async throws -> Cleanup {
         var cleanup = Cleanup()
         cleanup.junkLines = SpellingCheck.dropJunk(&pages)
-        cleanup.noteMarkers = SpellingCheck.placeMarkers(&pages)
+        switch reader {
+        case .bina: cleanup.noteMarkers = SpellingCheck.placeMarkers(&pages)
+        case .ketab: cleanup.noteMarkers = NoteMarkers.placeKetabMarkers(&pages)
+        }
         cleanup.latinLines = try await LatinLines.reread(pages: &pages, pdf: pdf, ocrDPI: dpi, pagesInFlight: Self.pagesInFlight) {
             progress(.readingLatin(line: $0, of: $1))
         }
         if checkSpelling {
             let count = pages.count
             progress(.checkingSpelling(page: 0, of: count))
-            cleanup.corrections = try await SpellingCheck.run(pages: &pages, pdf: pdf, dpi: dpi, reader: recognizer.reader,
+            cleanup.corrections = try await SpellingCheck.run(pages: &pages, pdf: pdf, dpi: dpi, reader: scorer,
                                                               pagesInFlight: Self.pagesInFlight) {
                 progress(.checkingSpelling(page: $0, of: count))
             }
@@ -126,8 +152,13 @@ public struct Converter: Sendable {
         for p in pages.indices {
             let image = pdf.render(page: p, dpi: dpi)
             for l in pages[p].lines.indices {
-                pages[p].lines[l].markedReading = try NoteMarkers.markedReading(page: image, box: pages[p].lines[l].box,
-                                                                               reader: recognizer.reader)
+                let box = pages[p].lines[l].box
+                switch reader {
+                case .bina(let recognizer):
+                    pages[p].lines[l].markedReading = try NoteMarkers.markedReading(page: image, box: box, reader: recognizer.reader)
+                case .ketab(let ketab):
+                    pages[p].lines[l].ketabMarks = try ketab.markReading(image, box: box)
+                }
             }
         }
     }
@@ -143,6 +174,9 @@ public struct Converter: Sendable {
 
     /// OCR of one page image, for comparing with the Python pipeline on identical pixels.
     public func recognize(_ page: PageImage) async throws -> OCRPage {
-        try await recognizer.recognize(page)
+        switch reader {
+        case .bina(let recognizer): try await recognizer.recognize(page)
+        case .ketab(let ketab): try ketab.recognize(page)
+        }
     }
 }

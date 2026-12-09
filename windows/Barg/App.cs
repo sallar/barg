@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using BargCore;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -39,7 +40,8 @@ sealed partial class App : Application, IXamlMetadataProvider
 
         // A PDF dropped on Barg.exe or opened with it arrives as the first argument.
         string? pdf = Environment.GetCommandLineArgs().Skip(1).FirstOrDefault(a => a.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase));
-        window = new MainWindow(new ModelSetup(new ModelStore()), new Conversion(), AppSettings.Load(), pdf);
+        var setups = Enum.GetValues<ReadingModel>().ToDictionary(model => model, model => new ModelSetup(new ModelStore(model)));
+        window = new MainWindow(setups, new Conversion(), AppSettings.Load(), pdf);
         window.Activate();
     }
 
@@ -61,11 +63,13 @@ static class Styles
     public static Style Get(string key) => (Style)Application.Current.Resources[key];
 }
 
-/// The two choices in Settings, kept in %LOCALAPPDATA%\Barg (an unpackaged app has no ApplicationData).
+/// The choices in Settings, kept in %LOCALAPPDATA%\Barg (an unpackaged app has no ApplicationData).
 sealed class AppSettings
 {
     public bool CheckSpelling { get; set; } = true;
-    public bool FastReader { get; set; }
+    public bool FastReader { get; set; }  // Bina only
+    [JsonConverter(typeof(JsonStringEnumConverter<ReadingModel>))]
+    public ReadingModel Reader { get; set; } = ReadingModel.Bina;
 
     static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Barg", "settings.json");
 

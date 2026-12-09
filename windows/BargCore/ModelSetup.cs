@@ -19,6 +19,7 @@ public sealed class ModelSetup(ModelStore store)
     public Phase Current { get; private set; } = new Phase.Checking();
     public InstalledModels? Models { get; private set; }
     public string Folder => store.Root;
+    public ModelCard Card => store.Card;
     public event Action? Changed;
 
     public async Task Check()

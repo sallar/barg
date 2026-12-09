@@ -13,7 +13,14 @@ public static class BargJson
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,  // Persian text stays readable
     };
 
-    public sealed record OcrFile(double? Dpi, List<OcrPage> Pages);
+    /// `Reader` is "bina" or "ketab": the model that read the pages (the spelling check and the note
+    /// markers use the same one).
+    public sealed record OcrFile(string? Reader, double? Dpi, List<OcrPage> Pages)
+    {
+        [System.Text.Json.Serialization.JsonIgnore] public ReadingModel Model => Reader == "ketab" ? ReadingModel.Ketab : ReadingModel.Bina;
+    }
+
+    public static string ReaderName(ReadingModel model) => model == ReadingModel.Ketab ? "ketab" : "bina";
 
     public static OcrFile ReadOcr(string path) => JsonSerializer.Deserialize<OcrFile>(File.ReadAllBytes(path), Options)!;
 

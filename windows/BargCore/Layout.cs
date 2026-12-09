@@ -68,7 +68,11 @@ static partial class Layout
     internal static readonly Regex NoteRef = new("([^]+)", RegexOptions.CultureInvariant);
 
     static readonly Regex Digits = new("[0-9۰-۹٠-٩]", RegexOptions.CultureInvariant);
-    static readonly Regex NoteStart = new(@"^\s*([0-9۰-۹]{1,2})\s*[.\-)–]\s*", RegexOptions.CultureInvariant);  // ... or start with «۱.» / «1.»
+    internal static readonly Regex NoteStart = new(@"^\s*([0-9۰-۹]{1,2})\s*[.\-)–]\s*", RegexOptions.CultureInvariant);  // ... or start with «۱.» / «1.»
+    const double NotePitch = 0.88;       // ... or their letters are this × narrower than the page's (box heights vary with tall letters) ...
+    static readonly Regex NoteInside = new(@"[.)»]\s+[0-9۰-۹]{1,2}\s*\.\s", RegexOptions.CultureInvariant);  // ... or start a note after one ends («است. ۲. نام»)
+    static readonly Regex NoteOne = new(@"^\s*ا\s*\.\s", RegexOptions.CultureInvariant);  // «۱.» read as «ا.» at the start of a small line
+    static readonly Regex HeadingEnd = new(@"[\s0-9۰-۹\uE000]+$", RegexOptions.CultureInvariant);  // trailing note digits and markers
     static readonly Regex NoteSplit = new(@"(?:^|(?<=\s)|(?<=[^\s0-9۰-۹]))([0-9۰-۹]{1,2})\s*[.,\-)–]\s+", RegexOptions.CultureInvariant);
     static readonly Regex Part = new("^\\s*(قسمت|بخش|دفتر|جلد)[\\s‌]", RegexOptions.CultureInvariant);
     static readonly Regex Chapter = new("^\\s*(فصل|باب|گفتار)[\\s‌]", RegexOptions.CultureInvariant);
@@ -89,7 +93,9 @@ static partial class Layout
     internal static string CleanText(string text)
     {
         string translated = Scalars.String(Scalars.Of(text).Select(s => ArabicToPersian.GetValueOrDefault(s, s)));
-        return CollapseWhitespace(Kashida.Replace(translated, ""));
+        // One form for he with hamza (Bina writes «ۀٔ» or «ۀ»).
+        string he = Kashida.Replace(translated, "").Replace("ۀٔ", "هٔ", StringComparison.Ordinal).Replace("ۀ", "هٔ", StringComparison.Ordinal);
+        return CollapseWhitespace(he);
     }
 
     public static List<Block> Analyze(IReadOnlyList<OcrPage> pages)
@@ -121,7 +127,10 @@ static partial class Layout
         bool IsHeading(LayoutLine l)
         {
             var (left, right) = margins[l.Page];
-            return l.H >= HeadingHeight * bodyHeight && (l.X1 - l.X0) < 0.85 * (right - left);
+            // A heading doesn't end a sentence: a short last line («نمی‌کردم.») can look tall when the
+            // detector's box takes in its tall letters.
+            return l.H >= HeadingHeight * bodyHeight && (l.X1 - l.X0) < 0.85 * (right - left)
+                   && HeadingEnd.Replace(l.Text, "") is not [.., '.' or '،' or '؛'];
         }
         bool IsCentered(LayoutLine l)
         {

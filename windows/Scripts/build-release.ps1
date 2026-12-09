@@ -38,6 +38,8 @@ foreach ($a in @("x64", "arm64")) {
     New-Item -ItemType Directory "$out\Licenses" | Out-Null
     Copy-Item ..\LICENSE "$out\Licenses\Barg-LICENSE.txt"
     Copy-Item ..\NOTICE.md "$out\Licenses\NOTICE.md"
+    # Apache-2.0: BargCore's port of Ketab OCR's bidi.py and Ketab line preparation (the Ketab model itself is downloaded).
+    Copy-Item ..\licenses\Apache-2.0.txt "$out\Licenses\Apache-2.0.txt"
     # PDFium's NuGet package has no licence files; these come from the matching pdfium-binaries release.
     New-Item -ItemType Directory "$out\Licenses\PDFium" | Out-Null
     Copy-Item Licenses\PDFium\* "$out\Licenses\PDFium" -Exclude README.md

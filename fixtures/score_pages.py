@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Score the pipeline against hand-checked pages.
 
-usage: python fixtures/score_pages.py eval/gold/*.json [--no-correct]
+usage: python fixtures/score_pages.py eval/gold/*.json [--no-correct] [--ketab]
 
 Each gold file names a PDF and a page and gives that page's text as blocks
 ("p" / "heading") plus its footnotes ("notes"). The whole book goes through OCR,
@@ -40,9 +40,9 @@ def cer(ref: str, hyp: str) -> float:
     return 100 * Levenshtein.distance(ref, hyp) / max(1, len(ref))
 
 
-def run_page(pdf: Path, page: int, correct: bool) -> list:
+def run_page(pdf: Path, page: int, correct: bool, reader: str = "bina") -> list:
     """[(kind, text)] for the blocks with lines on `page`, keeping only that page's lines."""
-    ocr = ocr_pdf(pdf)
+    ocr = ocr_pdf(pdf, reader=reader)
     clean(ocr, pdf, spelling=correct)
     out = []
     for b in analyze(ocr):
@@ -60,10 +60,11 @@ def run_page(pdf: Path, page: int, correct: bool) -> list:
 def main() -> None:
     files = [a for a in sys.argv[1:] if not a.startswith("--")]
     correct = "--no-correct" not in sys.argv
+    reader = "ketab" if "--ketab" in sys.argv else "bina"
     totals = {"s": [0, 0], "r": [0, 0], "n": [0, 0]}
     for f in files:
         gold = json.loads(Path(f).read_text(encoding="utf-8"))
-        blocks = run_page(Path(gold["pdf"]), gold["page"], correct)
+        blocks = run_page(Path(gold["pdf"]), gold["page"], correct, reader)
         body = [(k, t) for k, t in blocks if k in ("p", "heading", "title", "center")]
         notes = [t for k, t in blocks if k == "note"]
         ref = "\n".join(b["text"] for b in gold["blocks"])

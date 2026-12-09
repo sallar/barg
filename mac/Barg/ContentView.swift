@@ -1,3 +1,4 @@
+import BargCore
 import SwiftUI
 
 struct ContentView: View {
@@ -5,6 +6,7 @@ struct ContentView: View {
     let conversion: Conversion
     let choosePDF: () -> Void
     let convert: (URL) -> Void
+    @Binding var readingModel: ReadingModel
     @Environment(\.motion) private var motion
 
     private enum Screen { case checking, setup, ready }
@@ -27,7 +29,7 @@ struct ContentView: View {
                 ConversionView(conversion: conversion, choosePDF: choosePDF, convert: convert)
                     .transition(motion.transition)
             case .setup:
-                ModelSetupView(setup: setup)
+                ModelSetupView(setup: setup, selection: $readingModel)
                     .transition(motion.transition)
             }
         }

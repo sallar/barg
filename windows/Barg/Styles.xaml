@@ -18,6 +18,31 @@
     <Setter Property="CornerRadius" Value="{ThemeResource OverlayCornerRadius}"/>
     <Setter Property="Padding" Value="16"/>
   </Style>
+  <!-- A choice drawn as a card: the reading models on the setup page. The selected one has an
+       accent outline, one pixel thicker, so its padding is one less. -->
+  <Style x:Key="OptionCard" TargetType="Border">
+    <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
+    <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="{ThemeResource OverlayCornerRadius}"/>
+    <Setter Property="Padding" Value="16,14"/>
+  </Style>
+  <Style x:Key="OptionCardSelected" TargetType="Border">
+    <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
+    <Setter Property="BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}"/>
+    <Setter Property="BorderThickness" Value="2"/>
+    <Setter Property="CornerRadius" Value="{ThemeResource OverlayCornerRadius}"/>
+    <Setter Property="Padding" Value="15,13"/>
+  </Style>
+  <Style x:Key="Divider" TargetType="Border">
+    <Setter Property="Height" Value="1"/>
+    <Setter Property="Background" Value="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+  </Style>
+  <Style x:Key="Tag" TargetType="Border">
+    <Setter Property="Background" Value="{ThemeResource SystemFillColorSuccessBackgroundBrush}"/>
+    <Setter Property="CornerRadius" Value="{ThemeResource ControlCornerRadius}"/>
+    <Setter Property="Padding" Value="6,1"/>
+  </Style>
   <Style x:Key="BottomBar" TargetType="Border">
     <Setter Property="Background" Value="{ThemeResource LayerFillColorDefaultBrush}"/>
     <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>

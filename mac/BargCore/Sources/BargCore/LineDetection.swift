@@ -98,6 +98,16 @@ enum LineDetection {
 /// described as a text line: `length` along its more horizontal side, `thickness` across it.
 struct MinimumAreaRectangle {
     private(set) var centerX = 0.0, centerY = 0.0, length = 0.0, thickness = 0.0
+    /// The rectangle as found: unit direction of one side, and the side lengths along and across it.
+    private(set) var axis = (x: 1.0, y: 0.0), alongAxis = 0.0, acrossAxis = 0.0
+
+    /// The corners of this rectangle grown (or shrunk) by `grow` on every side.
+    func corners(growingBy grow: Double = 0) -> [(x: Double, y: Double)] {
+        let a = alongAxis / 2 + grow, b = acrossAxis / 2 + grow
+        return [(-a, -b), (a, -b), (a, b), (-a, b)].map { u, v in
+            (centerX + u * axis.x - v * axis.y, centerY + u * axis.y + v * axis.x)
+        }
+    }
 
     init(points: [(x: Int, y: Int)]) {
         let hull = Self.convexHull(points)
@@ -123,6 +133,7 @@ struct MinimumAreaRectangle {
             centerX = cu * ux - cv * uy
             centerY = cu * uy + cv * ux
             let alongEdge = maxU - minU, acrossEdge = maxV - minV
+            (axis, alongAxis, acrossAxis) = ((ux, uy), alongEdge, acrossEdge)
             // The edge direction closer to horizontal gives the line's length.
             (length, thickness) = abs(ux) >= abs(uy) ? (alongEdge, acrossEdge) : (acrossEdge, alongEdge)
         }

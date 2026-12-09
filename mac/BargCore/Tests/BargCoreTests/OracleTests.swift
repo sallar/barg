@@ -4,7 +4,7 @@ import Testing
 
 /// Expected values come from the Python prototype (`mac/Scripts/make-test-vectors.py`).
 private struct Vectors: Decodable {
-    struct Flip: Decodable { let text: String; let flipped: String }
+    struct Flip: Decodable { let text: String; let flipped: String; let printed: String }
     struct CTCCase: Decodable { let frames: [[Double]]; let labels: [Int]; let expected: Double? }  // nil: impossible
     struct FuzzyCase: Decodable { let a: String; let b: String; let ratio: Double; let partial: Double }
     struct Word: Decodable { let word: String; let known: Bool; let zipf: Double; let candidates: [String]? }
@@ -38,18 +38,17 @@ private func scalars(_ s: String) -> [Unicode.Scalar] { Array(s.unicodeScalars) 
 
 @Suite("Matches the Python prototype")
 struct OracleTests {
-    @Test("Reader output is put in logical order exactly as the model's helper does")
-    func visualOrder() {
+    @Test("A left-to-right reading becomes text that displays as printed, as the prototype's as_printed does")
+    func asPrinted() {
         for case_ in Vectors.shared.visualOrder {
-            #expect(VisualOrder.flip(case_.text) == case_.flipped, "\(case_.text)")
-            #expect(VisualOrder.flip(case_.flipped) == case_.text, "flip is its own inverse")
+            #expect(String(scalars: PrintedOrder.asPrinted(scalars(case_.flipped))) == case_.printed, "\(case_.text)")
         }
     }
 
     @Test("CTC line scores match the prototype's forward algorithm")
     func ctcScores() {
         for case_ in Vectors.shared.ctc {
-            let frames = LineReader.Frames(frames: case_.frames.count, classes: case_.frames[0].count,
+            let frames = ReaderFrames(frames: case_.frames.count, classes: case_.frames[0].count,
                                            values: case_.frames.flatMap { $0.map(Float.init) })
             let score = CTC.logProbability(frames, labels: case_.labels)
             if let expected = case_.expected {
@@ -105,7 +104,7 @@ struct OracleTests {
         for case_ in Vectors.shared.otsu { #expect(Int(NoteMarkers.otsu(case_.pixels)) == case_.threshold) }
     }
 
-    @Test("Layout of the prototype's OCR gives the prototype's blocks", arguments: ["scanned-hard", "notes"])
+    @Test("Layout of the prototype's OCR gives the prototype's blocks", arguments: ["scanned-hard", "notes", "notes2", "scanned-hard.ketab"])
     func layout(_ name: String) throws {
         struct OCRFile: Decodable { let pages: [OCRPage] }
         struct ExpectedBlock: Decodable, Equatable { let kind: String; let level: Int; let page: Int; let text: String }
@@ -115,7 +114,7 @@ struct OracleTests {
         #expect(blocks == expected)
     }
 
-    @Test("The EPUB has the prototype's files and contents, apart from its id and date", arguments: ["scanned-hard", "notes"])
+    @Test("The EPUB has the prototype's files and contents, apart from its id and date", arguments: ["scanned-hard", "notes", "scanned-hard.ketab"])
     func epub(_ name: String) throws {
         struct OCRFile: Decodable { let pages: [OCRPage] }
         let pages = try JSONDecoder().decode(OCRFile.self, from: fixture("\(name).ocr.json")).pages

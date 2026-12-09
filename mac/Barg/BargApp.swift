@@ -5,15 +5,26 @@ import SwiftUI
 @main
 struct BargApp: App {
     // The composition root: every long-lived object is made here and passed down.
-    @State private var setup = ModelSetup(store: ModelStore())
+    @State private var bina = ModelSetup(store: ModelStore(model: .bina))
+    @State private var ketab = ModelSetup(store: ModelStore(model: .ketab))
     @State private var conversion = Conversion()
     @AppStorage("checkSpelling") private var checkSpelling = true
+    @AppStorage("readingModel") private var readingModel: ReadingModel = .bina
+
+    /// The selected reading model's setup: the first-run screen and conversions follow it.
+    private var setup: ModelSetup { readingModel == .ketab ? ketab : bina }
     @State private var waitingPDF: URL?  // opened before the model was checked
 
     var body: some Scene {
         Window("Barg", id: "main") {
-            ContentView(setup: setup, conversion: conversion, choosePDF: choosePDF, convert: convert)
-                .task { await setup.check() }
+            ContentView(setup: setup, conversion: conversion, choosePDF: choosePDF, convert: convert,
+                        readingModel: $readingModel)
+                // Both models are checked once, so choosing between them doesn't flash a checking state.
+                .task {
+                    async let first: Void = bina.check()
+                    async let second: Void = ketab.check()
+                    _ = await (first, second)
+                }
                 // PDFs opened from Finder (Open With) or dropped on the Dock icon.
                 .onOpenURL { url in
                     if url.isFileURL && url.pathExtension.lowercased() == "pdf" { convert(url) }
@@ -47,7 +58,8 @@ struct BargApp: App {
         .windowResizability(.contentSize)
 
         Settings {
-            SettingsView(setup: setup, checkSpelling: $checkSpelling)
+            SettingsView(setup: setup, readingModel: $readingModel, checkSpelling: $checkSpelling,
+                         isConverting: conversion.isRunning)
         }
     }
 

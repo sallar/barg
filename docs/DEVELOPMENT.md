@@ -118,9 +118,10 @@ It has one file per stage of the prototype:
 |---|---|---|
 | Page rendering, 200 dpi | `ocr.py` (PDFium) | `PageImage.swift` (CoreGraphics) |
 | Line detection, both detectors, router | the model's `microscopy.py` | `LineDetection.swift`, `PageOCR.swift` |
+| Ketab: line boxes, crops, reader, note numbers | `ketab.py`, `marks.py` (`_find_ketab`) | `KetabOCR.swift`, `KetabText.swift`, `KetabCoreML.swift` |
 | `extend_left`, `merge_rows`, reading order | `ocr.py` | `ReadingOrder.swift` |
 | Line crops, CTC decoding and scoring | the model's `microscopy.py`, `correct.py` | `LineReader.swift` |
-| Visual → logical order | the model's `bina_rtl.py` | `VisualOrder.swift` |
+| Visual → logical order, as printed | `bidi.py`, `ocr.as_printed` | `Bidi.swift`, `LineReader.swift` (`PrintedOrder`) |
 | Stamps, seals and handwriting dropped | `correct.py` (`drop_junk`) | `SpellingCheck.swift` (`dropJunk`) |
 | Superscript note markers | `marks.py` | `NoteMarkers.swift` |
 | Latin lines re-read with Vision | `latin.py`, `tools/vision_ocr.swift` | `LatinLines.swift` (Vision called directly) |
@@ -167,6 +168,10 @@ filter), measured 2026-11-30:
 | book1 (125 pages) | 90 notes, 48 linked, 519 paragraphs, 19 headings | 92 notes, 46 linked, 523 paragraphs, 18 headings; 16.9 s |
 | book2 (120 pages) | 42 notes, 21 linked, 490 paragraphs, 20 headings | 43 notes, 22 linked, 497 paragraphs, 17 headings; 19.9 s |
 | Gold pages (`fixtures/score_pages.py`) | body CER 0.70% relaxed, notes 2.80% | body CER 0.65% relaxed, notes 3.74% |
+
+The gold-page figures above were measured against a reference with two year
+ranges written in the wrong order; against the corrected reference the
+prototype scores 1.07% before the as-printed fix and 0.88% after it.
 | 345-page book | | 16.7 s (OCR 11.1 s, clean-up 5.4 s) |
 
 Barg's gold-page score was computed on its own cleaned OCR, using the
@@ -220,9 +225,25 @@ PDF).
 - **Requires** Windows 10 1809 or later, x64 or ARM64, and the Microsoft
   Visual C++ Redistributable (Barg says so if it is missing). Tested only on
   Windows 11 ARM64 so far, with x64 running under emulation there.
-- **Model:** the ONNX version of Bina 0.4 Microscopy from the author's main
+- **Models:** the ONNX version of Bina 0.4 Microscopy from the author's main
   repository, pinned to commit `af1c776` (47 MB, including the optional 8-bit
-  reader). Every file is checked by SHA-256 and kept in
+  reader), and Ketab OCR (iw4p/ketab-ocr, Apache-2.0, pinned to `c57c0b1`, reader v9,
+  28 MB). Neither needs the other's files.
+- **First run:** the setup page shows both models as equal, selectable cards
+  (side by side, stacked in a narrow window): name, a one-line summary and
+  Download and License rows, with the same content, copy and order as the Mac
+  app (authors are credited in About). It makes no
+  comparative claims (those stay in this file). Bina is selected to start with,
+  only because it came first. The button below names the selected model and
+  its size ("Download Ketab (28.2 MB)"), with its licence tick beside it, as
+  on the Mac: every download waits for the tick. Switching models clears it and
+  nothing remembers it, so damaged files found at launch or a model removed in
+  Settings ask again; a retry after a failure on the same page keeps it. A line
+  says each can work better on different books and the other can be
+  downloaded later in Settings. Settings
+  keeps the picker, and a model that isn't on this PC has a Download button
+  there that opens the same page with it selected. `barg-cli --reader ketab`
+  picks Ketab on the command line. Every file is checked by SHA-256 and kept in
   `%LOCALAPPDATA%\Barg\Models`, shared with `barg-cli`. Only `.onnx` files and
   `vocab.json` are fetched.
 - **Pipeline:** `windows/BargCore` is a file-by-file port of `mac/BargCore`.
@@ -243,7 +264,8 @@ cd windows
 dotnet test BargCore.Tests                               # oracle tests, on Windows and on a Mac
 dotnet build Barg -c Release                             # the app (Windows)
 dotnet run --project BargCli -c Release -- install-model --accept-license
-dotnet run --project BargCli -c Release -- convert book.pdf --dump   # same flags as the Mac's barg-cli
+dotnet run --project BargCli -c Release -- install-model --reader ketab   # the optional Ketab OCR
+dotnet run --project BargCli -c Release -- convert book.pdf --dump   # same flags as the Mac's barg-cli, plus --reader
 powershell -File Scripts\build-release.ps1               # artifacts\Barg-<version>-windows-setup.exe
 ```
 
@@ -339,6 +361,30 @@ prototype:
   With the prompt declined, Barg still
   installs and shows its own message asking for the runtime, with no crash and
   no fallback to System32's ONNX Runtime.
+- **Ketab OCR:** the tests, the Ketab oracle vectors and
+  `scanned-hard.ketab.*` included, pass on Windows and on the Mac (32 per
+  target, two of them opt-in). On Windows, with `BARG_TEST_PDF` set,
+  `dotnet test BargCore.Tests --filter TestCategory=Model` converts
+  scanned-hard with each model to the prototype's layout under a 3 GB memory
+  guard. `barg-cli --reader ketab` gives the prototype's OCR text, line for
+  line, and the same layout: 0.19% CER (0.25% relaxed), 9/9 paragraphs and
+  3/3 headings, peaking at 488 MB. Bina on the same build: 0.89% (0.90%).
+  In the app, Settings switches the model and the book converts with Ketab,
+  scoring the same (checked before the setup page was redesigned; the new
+  page's Ketab download was checked on its own). The installer's `Licenses\Apache-2.0.txt` was checked by reading
+  `build-release.ps1` (and that the file is where it looks), not by building
+  an installer.
+- **Ketab's line boxes can differ from the prototype's by 1–2 px.** Given the
+  same probability map, the C# box step gives the prototype's boxes exactly;
+  the difference is the detector's input, shrunk by `OpenCvResize.Linear`.
+  That follows OpenCV 4's 8-bit `INTER_LINEAR` formula (not checked against
+  an OpenCV 4 build), but the prototype's OpenCV 5.1 rounds differently (±1 on about a sixth of the pixels), and
+  OpenCV 5.1's rule wasn't pinned down. On scanned-hard this changes no text;
+  line confidences differ in the third decimal (the reader's `INTER_AREA`
+  upscale has the same cause). On a synthetic two-page book with four raised
+  note numbers, a box 2 px taller put one number inside its line, so Barg
+  found three where the prototype found four; the text and layout were still
+  the same, because Ketab had also read that number glued to its word.
 - **The app:** every screen in light and dark, switching theme while running,
   the model download, Ctrl+O, dropping a PDF from File Explorer, Open EPUB,
   Show in File Explorer, and the taskbar flash when a book finishes in the
@@ -389,12 +435,154 @@ python3 -m venv .venv
 .venv/bin/python -m pdf2epub book.pdf -o out.epub --author "..." --fast --dump-layout
 ```
 
-- `--fast`: one detector and the INT8 reader, about 2× faster with slightly
-  more errors.
+- `--reader ketab`: read with [Ketab OCR](https://github.com/iw4p/ketab-ocr)
+  (Apache-2.0) instead of Bina; see below. The first run downloads its two
+  model files (28 MB) into `models/ketab-ocr/`.
+- `--fast`: Bina only. One detector and the INT8 reader, about 2× faster with
+  slightly more errors.
 - `--dump-layout`: writes `out.layout.json` with every detected block, for
   debugging the layout rules.
 - OCR results are cached next to the PDF (`.<name>.ocr-*.json`), so changing
   layout rules and re-running is instant.
+
+## Reading models
+
+Two reading models find and read the lines; everything after that (stamp
+filter, footnote markers, Latin lines, spelling check, layout, EPUB) is the
+same for both.
+
+| | Bina 0.4 Microscopy (default) | Ketab OCR (`--reader ketab`) |
+|---|---|---|
+| Licence | CC BY-NC 4.0 (non-commercial) | Apache-2.0 |
+| Lines found by | Bina's two detectors and router | PaddleOCR PP-OCRv5 detector, as exported by Ketab |
+| Lines read by | Bina's CTC reader, 64 px | Ketab's CTC reader, 48 px, one line per run |
+| Download | 20–47 MB | 28 MB (`models/v9.onnx`, `book/lines.onnx`, commit `c57c0b1`) |
+| Code | the model's own `microscopy.py` (prototype) | `pdf2epub/ketab.py`, `reading_order` in `ocr.py` |
+| Windows | `PageRecognizer.cs`, `LineReader.cs` | `KetabRecognizer.cs`, `KetabReader.cs` (with `KetabLines`) |
+
+Both readers' output goes through `pdf2epub/bidi.py` (from Ketab OCR), which
+turns the left-to-right reading into text that displays exactly as printed;
+before it, Bina wrote number ranges such as «۱۳۲۰-۱۲۵۰» in the opposite
+order.
+
+Ketab-specific steps, each measured on real books:
+- **Crop:** 0.3 line heights left and right, none above or below. Ketab's own
+  0.1 above and below picked up strokes of neighbouring lines.
+- **«هٔ»:** Ketab writes the printed «هٔ» as «ة», «ةٔ» or «هة» at the end of a
+  word; 16 of 16 sampled cases were «هٔ», so `persian_he` rewrites them («ه»
+  before a half-space).
+- **One line per run:** Ketab's reading of a line changes slightly with what
+  shares its batch, so each line is read alone and every port gets the same text.
+- **Note markers:** Ketab usually reads a raised note number itself, glued to
+  its word. Where it doesn't, the number is found on the image
+  (`marks.find_superscripts`), read again with 0.15 line heights of room above
+  the line, and placed by the reader's frame positions. A mark with no digits
+  is dropped, and so are marks on pages with no numbered footnote. The number
+  is written into the text, so links go by number, not by order.
+
+Two layout changes came out of this and apply to both readers: a footnote line
+can be recognised by its narrower letters as well as its box height (Ketab's
+boxes grow with tall letters), and by a note that starts mid-line
+(«…است. ۲. نام…»). A note number glued to the start of the next word
+(«در خانه ۱ماند») is moved back to the word before it and linked.
+
+Ketab's bidi step writes a footnote that starts with a Latin word as
+«Euclid .۴ از…»; `ketab.tidy` puts the number first («۴. Euclid از…»).
+
+Measured 2026-12-09 with Ketab's reader v9 (relaxed character error rate;
+hand-checked pages in `eval/gold`, not in the repository):
+
+| | Bina | Ketab |
+|---|---:|---:|
+| Two hand-checked real book pages | 0.88% | 0.37% |
+| `scanned.pdf` / `scanned-hard.pdf` | 0.05% / 0.90% | 0.00% / 0.20% |
+| Footnotes found / linked, two real books | 98/56, 66/32 | 114/100, 71/64 |
+| 345-page typewriter book, time | 184 s | 127 s |
+
+The first two rows are in-sample: Ketab's crop and «هٔ» rule were tuned on
+those pages and fixtures. The blind comparisons and link samples below were made
+with reader v7, which v9 replaced the same day: on the rows above, v7 scored
+0.42%, 0.00% / 0.25% and found / linked 117/109 and 77/68 footnotes. Two
+blind comparisons of lines where the readers disagree, judged against the page without knowing which reader wrote which:
+40 lines of the raw readers on the two real books favoured Ketab 21 to 2; 24
+lines of the final output (spelling check on) on pages not used for tuning
+favoured Ketab 11 to 2 on the two real books and 4 to 4 on the typewriter book.
+Ketab's footnote links were checked against the page in two samples of 20:
+20 of 20 right with the final rules, and 18 of 18 checkable before the last
+change. Bina's links, sampled the same way, were right 12 times and wrong 4
+(see Known gaps).
+Ketab also finds headings set in the body text's size that Bina's evenly sized
+line boxes hide. The spelling check's changes to Ketab's text were right
+about 80% of the time in a 25-change sample, against about 95% for Bina's.
+
+### Ketab in Barg for Mac
+
+Settings has a reading-model picker, and the first-run screen asks people to
+choose between the two models before anything is downloaded. Bina is
+preselected. Each model has its own licence and install.
+
+Ketab runs on **Core ML, on the CPU**, from its author's own Core ML files:
+- `coreml/v9.mlpackage` (the reader) and `coreml/v9_alphabet.json`;
+- `coreml/book/lines.mlpackage` (the detector).
+
+They are pinned to commit `c57c0b1` of `iw4p/ketab-ocr`, 27.4 MB. The reader
+takes one of eight fixed widths (128 to 1600 px) and has no width input, so
+`KetabCoreML` pads each line on the right to the next width and decodes only
+the frames over the line. The prototype runs the same v9 reader from
+`models/v9.onnx`, and the shared Ketab fixtures are v9.
+
+Everything around the networks is `KetabOCR.swift`, behind a `KetabRuntime`
+protocol.
+
+**Choosing the runtime.** Measured 2026-12-09 on an M4 Max, 345-page book, 8
+pages in flight, with our own v7 conversion (since removed):
+
+| | Core ML (chosen) | ONNX Runtime 1.32 (C API, evaluated) |
+|---|---:|---:|
+| OCR time | 16.9 s | 35.5 s |
+| CPU time | 170 s | 282 s |
+| Peak memory | 1.03 GB | 1.21 GB (arena off; 1.47 GB on) |
+| Adds to the app zip | nothing | 13.5 MB (Microsoft's Swift package is gone) |
+
+Both gave the same text. Bina on the same book: 11.0 s, 0.61 GB.
+
+**Fidelity of the port (v7, against the prototype):**
+- On PDFium's page images Barg's Ketab matched the prototype to 0.039% of
+  characters (365 of 369 lines identical). The note-marker image work matched
+  on all 51 lines checked.
+- `scanned-hard.pdf`: 0.04% strict CER (prototype 0.19%).
+- The gold pages: 0.51% relaxed body CER and 2.80% notes (prototype 0.42% and
+  3.74%).
+
+**With the author's v9 files, against the prototype's v9:**
+- `scanned-hard.pdf` on PDFium's page images: identical to the shared oracle
+  (`scanned-hard.ketab.ocr.json`), 41 of 41 lines, before and after the
+  spelling check; 0.15% strict / 0.20% relaxed CER for both. Through Barg's
+  own rendering: 0.12% / 0.15%.
+- 21 real-book pages, same images: 0.77% of characters differ (280 of 369
+  lines identical). The cause is the reader file, not the port. The ONNX
+  reader takes each line's width and ignores the padding after it. The Core
+  ML file has no `widths` input and takes only the eight fixed widths, so it
+  also reads the zero padding up to the next width. Run without its width
+  and padded the same way, the ONNX reader gives Barg's text exactly (56 of
+  56 lines checked). Padding the lines differently can't close the gap, since
+  the fixed widths can't be avoided: even 16 blank columns and no mask differ
+  by 0.47%.
+- The gold pages score the same either way: 0.84% strict / 0.37% relaxed
+  body CER, 2.80% notes.
+- 345-page book: 22.2 s OCR (v7 with our own conversion: 16.9 s), slower
+  because lines are padded to the fixed widths.
+- A reader exported with a `widths` input would match the prototype
+  exactly.
+
+**Notes:**
+- OpenCV's resize on Apple silicon goes through hardware backends. The reader
+  crops use its NEON fixed-point arithmetic bit for bit. The detector's
+  bilinear shrink differs by at most one grey level, which moves a few boxes
+  by a pixel.
+- Our own conversions crashed in Metal's graph compiler on the GPU on macOS
+  27.2, so the CPU is used; the author reports identical results on the GPU
+  for these two models. Not yet checked on macOS 15.
 
 ## Spelling check (offline, on by default)
 
@@ -469,8 +657,16 @@ These apply to the Mac app too.
   followed by a column of events.
 - Words the print itself glues together (tight justified lines with no
   space) stay glued.
-- About half of all footnotes are linked to their marker; the rest are kept as
-  plain notes after their page's text.
+- With Bina, about half of all footnotes are linked to their marker, and a
+  marker is linked to the page's next note in order, so one lost or extra
+  marker shifts the page's later links (4 wrong of 16 checkable in a sample).
+  Ketab reads the printed number and links by it (about 90% linked). Unlinked
+  notes are kept as plain notes after their page's text.
+- A footnote number written as a separate word («بخوانم ۱ وقتی») is not
+  linked: it can't be told from a real number.
+- The spelling check's changes to Ketab's text are right about 80% of the
+  time (about 95% for Bina's); its errors are mostly short words that lose or
+  change their last letter.
 - The spelling check only fixes words one edit away from a known word, and
   wordfreq's Persian list is small (about 31,000 words). Real-word errors,
   where one valid word is misread as another, are not caught.

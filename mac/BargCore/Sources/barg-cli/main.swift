@@ -3,12 +3,18 @@ import Foundation
 
 // Command-line front end for checking the Swift pipeline against the Python prototype.
 let usage = """
-    usage: barg-cli install-model --accept-license     download the OCR model (CC BY-NC 4.0)
-           barg-cli convert book.pdf [-o out.epub] [--no-correct] [--dump]
-           barg-cli ocr page.png [...]                 OCR JSON per image, as microscopy.py writes it
+    usage: barg-cli install-model --accept-license [--reader ketab]
+                                                     install a reading model (Bina: CC BY-NC 4.0, Ketab: Apache 2.0)
+           barg-cli convert book.pdf [-o out.epub] [--no-correct] [--dump] [--reader ketab]
+           barg-cli ocr page.png [...] [--reader ketab]  OCR JSON per image, as microscopy.py writes it
            barg-cli layout book.ocr.json -o out.epub   layout and EPUB from the prototype's OCR JSON
-           barg-cli clean book.ocr.json book.pdf -o out.json   junk, markers, Latin, spelling on the prototype's OCR JSON
+           barg-cli clean book.ocr.json book.pdf -o out.json [--reader ketab]
+                                                     junk, markers, Latin, spelling on the prototype's OCR JSON
     """
+
+/// The reading model named by `--reader` (Bina by default).
+let readingModel: ReadingModel = CommandLine.arguments.firstIndex(of: "--reader")
+    .flatMap { ReadingModel(rawValue: CommandLine.arguments[$0 + 1]) } ?? .bina
 
 func fail(_ message: String) -> Never {
     FileHandle.standardError.write(Data((message + "\n").utf8))
@@ -16,10 +22,14 @@ func fail(_ message: String) -> Never {
 }
 
 func installedModels() async throws -> InstalledModels {
-    guard case .ready(let models) = try await ModelStore().status() else {
-        fail("The model isn’t installed. Run: barg-cli install-model --accept-license")
+    guard case .ready(let models) = try await ModelStore(model: readingModel).status() else {
+        fail("The model isn’t installed. Run: barg-cli install-model --accept-license --reader \(readingModel.rawValue)")
     }
     return models
+}
+
+func makeConverter() async throws -> Converter {
+    try Converter(models: try await installedModels())
 }
 
 func writeJSON(_ value: some Encodable, to url: URL) throws {
@@ -29,16 +39,20 @@ func writeJSON(_ value: some Encodable, to url: URL) throws {
 }
 
 var arguments = Array(CommandLine.arguments.dropFirst())
+if let i = arguments.firstIndex(of: "--reader"), i + 1 < arguments.count {
+    arguments.removeSubrange(i...(i + 1))  // read into `readingModel`; the commands count the rest
+}
 switch arguments.first {
 case "install-model":
+    let store = ModelStore(model: readingModel), model = store.descriptor
     guard arguments.contains("--accept-license") else {
-        fail("\(ModelStore.name) by \(ModelStore.author) is licensed \(ModelStore.licenseName) (\(ModelStore.licenseURL)).\n"
-             + "Pass --accept-license to accept it and download \(ModelStore.downloadSize / 1_000_000) MB from \(ModelStore.modelURL).")
+        fail("\(model.name) by \(model.author) is licensed \(model.licenseName) (\(model.licenseURL)).\n"
+             + "Pass --accept-license to accept it and install \(model.downloadSize / 1_000_000) MB (\(model.pageURL)).")
     }
-    _ = try await ModelStore().install { fraction in
-        FileHandle.standardError.write(Data(String(format: "\r  downloading %3.0f%%", (fraction * 100).rounded(.down)).utf8))
+    _ = try await store.install { fraction in
+        FileHandle.standardError.write(Data("\r  downloading \(Int(fraction * 100))%".utf8))
     }
-    print("\ninstalled in \(ModelStore.defaultRoot.path)")
+    print("\ninstalled in \(store.root.path)")
 
 case "convert":
     arguments.removeFirst()
@@ -48,7 +62,7 @@ case "convert":
     options.checkSpelling = !arguments.contains("--no-correct")
     let output = arguments.firstIndex(of: "-o").map { URL(fileURLWithPath: arguments[$0 + 1]) }
         ?? pdf.deletingPathExtension().appendingPathExtension("epub")
-    let converter = try Converter(models: try await installedModels())
+    let converter = try await makeConverter()
     let start = Date()
     let result = try await converter.convert(pdf: pdf, to: output, options: options) { stage in
         let line = switch stage {
@@ -77,8 +91,8 @@ case "convert":
                  result.recognitionSeconds, result.recognitionSeconds / Double(n), result.cleanupSeconds, total))
 
 case "ocr":
-    let converter = try Converter(models: try await installedModels())
-    for path in arguments.dropFirst() {
+    let converter = try await makeConverter()
+    for path in arguments.dropFirst() where path.hasSuffix(".png") {
         let start = Date()
         let page = try await converter.recognize(try PageImage(contentsOf: URL(fileURLWithPath: path)))
         let url = URL(fileURLWithPath: path).deletingPathExtension().appendingPathExtension("swift.json")
@@ -90,7 +104,7 @@ case "clean":
     guard arguments.count == 5, arguments[3] == "-o" else { fail(usage) }
     struct OCRFile: Codable { let dpi: Double?; var pages: [OCRPage] }
     var file = try JSONDecoder().decode(OCRFile.self, from: Data(contentsOf: URL(fileURLWithPath: arguments[1])))
-    let converter = try Converter(models: try await installedModels())
+    let converter = try await makeConverter()
     let pdf = try PDFSource(url: URL(fileURLWithPath: arguments[2]))
     let start = Date()
     try converter.readMarkers(&file.pages, pdf: pdf, dpi: 200)

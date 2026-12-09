@@ -3,8 +3,12 @@ import SwiftUI
 
 struct SettingsView: View {
     let setup: ModelSetup
+    @Binding var readingModel: ReadingModel
     @Binding var checkSpelling: Bool
+    /// A conversion keeps its model: switching mid-way would replace its progress with a setup screen.
+    let isConverting: Bool
     @State private var confirmingDelete = false
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Form {
@@ -15,9 +19,20 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section("Reading Model") {
-                LabeledContent("Model", value: ModelStore.name)
-                LabeledContent("Status", value: status)
+            Section {
+                Picker("Reading model", selection: $readingModel) {
+                    ForEach(ReadingModel.allCases) { Text($0.displayName).tag($0) }
+                }
+                .disabled(isConverting)
+                LabeledContent("Status") {
+                    HStack {
+                        Text(status)
+                        if setup.models == nil && setup.phase != .checking {
+                            // The download and its license are in the main window.
+                            Button("Install…") { openWindow(id: "main") }
+                        }
+                    }
+                }
                 HStack {
                     Button("Check Files") { Task { await setup.check() } }
                     Button("Show in Finder") { NSWorkspace.shared.open(setup.folder) }
@@ -25,6 +40,11 @@ struct SettingsView: View {
                     Button("Delete…", role: .destructive) { confirmingDelete = true }
                 }
                 .disabled(setup.models == nil)
+            } header: {
+                Text("Reading Model")
+            } footer: {
+                Text("\(readingModel.summary) Each model has its own download and license.")
+                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
@@ -33,7 +53,7 @@ struct SettingsView: View {
         .confirmationDialog("Delete the reading model?", isPresented: $confirmingDelete) {
             Button("Delete", role: .destructive) { setup.remove() }
         } message: {
-            Text("Barg will ask before downloading it again (\(ModelStore.downloadSize.formatted(.byteCount(style: .file)))).")
+            Text("Barg will ask before installing it again (\(setup.descriptor.downloadSize.formatted(.byteCount(style: .file)))).")
         }
     }
 

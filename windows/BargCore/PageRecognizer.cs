@@ -12,6 +12,20 @@ public sealed class OcrLine
     /// The line read again with its superscript note markers erased (`NoteMarkers`), made while the
     /// page image is at hand; merged into `Text` after the junk filter. Not part of the JSON.
     [JsonIgnore] internal string? MarkedReading { get; set; }
+    /// Ketab's equivalent: the line re-read with `NoteMarkers.Holders` where its marks sit, and the
+    /// digits read over each mark; placed after the junk filter. Not part of the JSON.
+    [JsonIgnore] internal NumberedReading? NumberedReading { get; set; }
+}
+
+internal sealed record NumberedReading(string Text, List<string> Numbers);
+
+/// A reading model's page OCR, its note-marker re-reads, and the reader the spelling check scores with.
+internal interface IRecognizer : IDisposable
+{
+    OcrPage Recognize(PageImage page, CancellationToken cancellation = default);
+    /// Re-reads `page`'s lines for note markers (OCR that came from elsewhere, such as the prototype's JSON).
+    void ReadMarkers(PageImage page, OcrPage ocr, CancellationToken cancellation = default);
+    ISpellingReader SpellingReader { get; }
 }
 
 /// One page of OCR. `Width` × `Height` are the rendered page's pixels.
@@ -24,7 +38,7 @@ public sealed class OcrPage
 
 /// Bina 0.4 Microscopy on ONNX Runtime: both detectors, each with its reading, and the reading
 /// with more confident text wins (the model card's router).
-public sealed class PageRecognizer : IDisposable
+public sealed class PageRecognizer : IRecognizer
 {
     const double MinimumConfidence = 0.5;  // lines read less confidently are dropped
     const double ConfidentLine = 0.8;      // lines that count towards a branch's score
@@ -56,13 +70,21 @@ public sealed class PageRecognizer : IDisposable
         {
             if (Score(lines) > Score(best)) best = lines;
         }
-        foreach (var line in best)
+        var ocr = new OcrPage { Width = page.Width, Height = page.Height, Lines = best };
+        ReadMarkers(page, ocr, cancellation);
+        return ocr;
+    }
+
+    public void ReadMarkers(PageImage page, OcrPage ocr, CancellationToken cancellation = default)
+    {
+        foreach (var line in ocr.Lines)
         {
             cancellation.ThrowIfCancellationRequested();
             line.MarkedReading = NoteMarkers.MarkedReading(page, line.Box, Reader);
         }
-        return new OcrPage { Width = page.Width, Height = page.Height, Lines = best };
     }
+
+    ISpellingReader IRecognizer.SpellingReader => Reader;
 
     List<OcrLine> Read(PageImage page, Detector detector, InferenceSession session, CancellationToken cancellation)
     {

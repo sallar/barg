@@ -5,7 +5,10 @@ namespace BargCore;
 static partial class Layout
 {
     const string PersianDigits = "۰۱۲۳۴۵۶۷۸۹";
-    static readonly HashSet<int> Followers = [.. Scalars.Of("»«.،:؛)")];
+    static readonly HashSet<int> GluedFollowers = [.. Scalars.Of("»«.،:؛)([]")];
+
+    /// Arabic-script letters as the prototype's `[\u0621-\u064a\u067e\u0686\u0698\u06a9\u06af\u06cc]`.
+    static bool IsLetter(int s) => s is >= 0x621 and <= 0x64A or 0x67E or 0x686 or 0x698 or 0x6A9 or 0x6AF or 0x6CC;
 
     static bool IsNoteDigit(int s) => s is >= '0' and <= '9' or >= '۰' and <= '۹';
 
@@ -31,12 +34,18 @@ static partial class Layout
             var p = pages[i];
             var heights = p.Select(l => l.H).Order().ToList();
             double pageHeight = heights.Count == 0 ? 0 : heights[heights.Count / 2];
+            // Letter pitch: box width per character, its median over the page's longer lines.
+            static double Length(LayoutLine l) => Scalars.Of(l.Text).Length;
+            var pitches = p.Where(l => Length(l) > 25).Select(l => (l.X1 - l.X0) / Length(l)).Order().ToList();
+            double pagePitch = pitches.Count == 0 ? 0 : pitches[pitches.Count / 2];
+            bool Small(LayoutLine l) => l.H <= NoteHeight * pageHeight || (Length(l) >= 12 && (l.X1 - l.X0) / Length(l) <= NotePitch * pagePitch);
             bool StartsNote(LayoutLine l) => NoteStart.IsMatch(l.Text);
             var zone = new List<LayoutLine>();
             for (int k = p.Count - 1; k >= 0; k--)
             {
                 var l = p[k];
-                if (!(l.H <= NoteHeight * pageHeight || StartsNote(l))) break;
+                if (Small(l) && NoteOne.IsMatch(l.Text)) p[k] = l = l with { Text = NoteOne.Replace(l.Text, "۱. ", 1) };
+                if (!(Small(l) || StartsNote(l) || NoteInside.IsMatch(l.Text))) break;
                 zone.Insert(0, l);
             }
             int first = zone.FindIndex(StartsNote);
@@ -139,14 +148,27 @@ static partial class Layout
                 i++;
                 continue;
             }
-            if (k < notes.Count && i > 0 && !Scalars.IsWhiteSpace(text[i - 1]) && !Scalars.IsDigit(text[i - 1])
-                && DigitsAt(i, s => Scalars.IsWhiteSpace(s) || Followers.Contains(s)) is { } glued
-                && Number(text[i..(i + glued)]) == notes[k].Level)
+            // A note number glued to the end of a word: before a space or punctuation («است.۱»), or
+            // before the next word or bracket when the reader keeps a raised number on the line
+            // («نویسنده۱(», «»۳نوشته»); or glued to the start of the next word, which no real number
+            // is («در خانه ۱ماند»): it belongs to the word before. The page's next expected note
+            // number counts, or a later one when an earlier marker was lost.
+            if (k < notes.Count && DigitsAt(i, s => Scalars.IsWhiteSpace(s) || GluedFollowers.Contains(s) || IsLetter(s)) is { } digits)
             {
-                output.AddRange(Reference(k));
-                k++;
-                i += glued;
-                continue;
+                bool glued = i > 0 && !Scalars.IsWhiteSpace(text[i - 1]) && !Scalars.IsDigit(text[i - 1]);
+                bool moved = !glued && i >= 2 && text[i - 1] == ' ' && !Scalars.IsWhiteSpace(text[i - 2]) && !Scalars.IsDigit(text[i - 2])
+                             && i + digits < text.Length && (IsLetter(text[i + digits]) || text[i + digits] == '(');
+                int n = Number(text[i..(i + digits)]);
+                int later = notes.FindIndex(k, note => note.Level == n);
+                if ((glued || moved) && later >= 0)
+                {
+                    if (moved) output.RemoveAt(output.Count - 1);  // the space before the number
+                    output.AddRange(Reference(later));
+                    if (moved) output.Add(' ');
+                    k = later + 1;
+                    i += digits;
+                    continue;
+                }
             }
             output.Add(c);
             i++;

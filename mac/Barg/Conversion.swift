@@ -22,7 +22,7 @@ final class Conversion {
 
     private(set) var phase: Phase = .idle
     private var task: Task<Void, Never>?
-    private var converter: Converter?
+    private var converter: (model: ReadingModel, converter: Converter)?
 
     var isRunning: Bool {
         if case .running = phase { true } else { false }
@@ -76,9 +76,9 @@ final class Conversion {
 
     /// Loading the Core ML models takes a moment, so it happens once and off the main actor.
     private func converter(for models: InstalledModels) async throws -> Converter {
-        if let converter { return converter }
+        if let converter, converter.model == models.model { return converter.converter }
         let loaded = try await Task.detached(priority: .userInitiated) { try Converter(models: models) }.value
-        converter = loaded
+        converter = (models.model, loaded)
         return loaded
     }
 

@@ -29,6 +29,60 @@ public sealed class OracleTests
         }
     }
 
+    [TestMethod(DisplayName = "A left-to-right reading becomes text that displays exactly as printed")]
+    public void PrintedOrderMatches()
+    {
+        foreach (var c in Cases("visualOrder"))
+        {
+            string flipped = c.GetProperty("flipped").GetString()!;
+            Assert.AreEqual(c.GetProperty("printed").GetString(), Bidi.AsPrinted(flipped), flipped);
+        }
+    }
+
+    static readonly JsonElement Ketab = JsonDocument.Parse(File.ReadAllBytes(Fixture("ketab.json"))).RootElement;
+
+    static IEnumerable<JsonElement> KetabCases(string name) => Ketab.GetProperty(name).EnumerateArray();
+
+    [TestMethod(DisplayName = "Ketab's bidi step turns visual order into logical order as bidi.py does")]
+    public void KetabBidiMatches()
+    {
+        foreach (var c in KetabCases("bidi"))
+        {
+            string visual = c.GetProperty("visual").GetString()!, logical = c.GetProperty("logical").GetString()!;
+            Assert.AreEqual(logical, Bidi.LogicalFromVisual(visual), visual);
+        }
+    }
+
+    [TestMethod(DisplayName = "Ketab's reading is tidied as the prototype tidies it")]
+    public void KetabTidyMatches()
+    {
+        foreach (var c in KetabCases("tidy"))
+            Assert.AreEqual(c.GetProperty("tidy").GetString(), KetabReader.Tidy(c.GetProperty("text").GetString()!), c.GetProperty("text").GetString());
+    }
+
+    [TestMethod(DisplayName = "Line boxes are put in reading order as the prototype orders Ketab's boxes")]
+    public void KetabReadingOrderMatches()
+    {
+        static List<Box> Boxes(JsonElement e) =>
+            e.EnumerateArray().Select(b => b.EnumerateArray().Select(v => v.GetDouble()).ToArray()).Select(v => new Box(v[0], v[1], v[2], v[3])).ToList();
+        foreach (var c in KetabCases("readingOrder"))
+            CollectionAssert.AreEqual(Boxes(c.GetProperty("ordered")), ReadingOrder.Order(Boxes(c.GetProperty("boxes"))));
+    }
+
+    [TestMethod(DisplayName = "Note numbers read at Ketab's marks are placed as the prototype places them")]
+    public void KetabPlaceNumbersMatches()
+    {
+        Assert.AreEqual(NoteMarkers.Holders, Ketab.GetProperty("holders").GetString());
+        foreach (var c in KetabCases("placeNumbers"))
+        {
+            var expected = c.GetProperty("expected");
+            string text = c.GetProperty("text").GetString()!;
+            Assert.AreEqual(expected.ValueKind == JsonValueKind.Null ? null : expected.GetString(),
+                            NoteMarkers.PlaceNumbers(text, c.GetProperty("line").GetString()!,
+                                                     c.GetProperty("numbers").EnumerateArray().Select(n => n.GetString()!).ToList()), text);
+        }
+    }
+
     [TestMethod(DisplayName = "CTC line scores match the prototype's forward algorithm")]
     public void CtcScores()
     {
@@ -112,7 +166,9 @@ public sealed class OracleTests
 
     [TestMethod(DisplayName = "Layout of the prototype's OCR gives the prototype's blocks")]
     [DataRow("scanned-hard")]
+    [DataRow("scanned-hard.ketab")]
     [DataRow("notes")]
+    [DataRow("notes2")]
     public void LayoutMatches(string name)
     {
         var pages = BargJson.ReadOcr(Fixture($"{name}.ocr.json")).Pages;
@@ -135,6 +191,7 @@ public sealed class OracleTests
 
     [TestMethod(DisplayName = "The EPUB has the prototype's files and contents, apart from its id and date")]
     [DataRow("scanned-hard")]
+    [DataRow("scanned-hard.ketab")]
     [DataRow("notes")]
     public void EpubMatches(string name)
     {

@@ -2,7 +2,7 @@ import BargCore
 import Foundation
 import Observation
 
-/// The OCR model on this Mac: checked at launch, downloaded only after the user accepts its licence.
+/// One reading model on this Mac: checked at launch, installed only after the user accepts its licence.
 @Observable
 final class ModelSetup {
     enum Phase: Equatable {
@@ -23,6 +23,8 @@ final class ModelSetup {
     }
 
     var folder: URL { store.root }
+    var model: ReadingModel { store.model }
+    var descriptor: ModelDescriptor { store.descriptor }
 
     func check() async {
         phase = .checking

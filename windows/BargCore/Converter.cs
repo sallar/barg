@@ -53,12 +53,16 @@ public sealed class Converter : IDisposable
     /// Pages processed at once, each with its own thread for each model, so the CPU stays busy
     /// without the sessions competing for cores.
     public static readonly int PagesInFlight = Math.Clamp(Environment.ProcessorCount / 2, 2, 8);
-    readonly PageRecognizer recognizer;
+    readonly IRecognizer recognizer;
 
+    /// `fastReader` applies to Bina only.
     public Converter(InstalledModels models, bool fastReader = false)
     {
-        recognizer = new PageRecognizer(models, fastReader);
+        Model = models.Model;
+        recognizer = models.Model == ReadingModel.Ketab ? new KetabRecognizer(models) : new PageRecognizer(models, fastReader);
     }
+
+    public ReadingModel Model { get; }
 
     /// Runs on the thread pool; stops at the next page or line when `cancellation` fires.
     public async Task<ConversionResult> Convert(string pdf, string output, ConversionOptions options, Action<ConversionStage> progress,
@@ -107,7 +111,7 @@ public sealed class Converter : IDisposable
         {
             int count = pages.Count;
             progress(new ConversionStage.CheckingSpelling(0, count));
-            cleanup.Corrections = await SpellingCheck.Run(pages, pdf, dpi, recognizer.Reader, PagesInFlight,
+            cleanup.Corrections = await SpellingCheck.Run(pages, pdf, dpi, recognizer.SpellingReader, PagesInFlight,
                                                           page => progress(new ConversionStage.CheckingSpelling(page, count)), cancellation);
         }
         return cleanup;
@@ -117,11 +121,7 @@ public sealed class Converter : IDisposable
     /// `Convert` makes them during OCR instead.
     public void ReadMarkers(List<OcrPage> pages, PdfSource pdf, double dpi)
     {
-        for (int p = 0; p < pages.Count; p++)
-        {
-            var image = pdf.Render(p, dpi);
-            foreach (var line in pages[p].Lines) line.MarkedReading = NoteMarkers.MarkedReading(image, line.Box, recognizer.Reader);
-        }
+        for (int p = 0; p < pages.Count; p++) recognizer.ReadMarkers(pdf.Render(p, dpi), pages[p]);
     }
 
     /// Layout and EPUB from OCR pages. The book's title is its detected title page, else `title`.

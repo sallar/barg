@@ -1,7 +1,11 @@
 # Third-party notices
 
 This repository's own code (`pdf2epub/`, `fixtures/`, `mac/`, `windows/`) is MIT-licensed
-(see [LICENSE](LICENSE)) and contains no weights from the projects below.
+(see [LICENSE](LICENSE)) and contains no weights from the projects below. The
+exceptions are files from or adapted from Ketab OCR, under Apache-2.0 and marked as
+such in their headers (see below): `pdf2epub/bidi.py`, `pdf2epub/ketab.py`, in
+the Mac app `Bidi.swift`, `KetabText.swift` and `KetabOCR.swift`, and in the
+Windows app `Bidi.cs` and `KetabReader.cs`.
 
 - The Python prototype loads the model from `models/`, which you download
   yourself from the author's repository and which is not part of this
@@ -45,11 +49,12 @@ This repository's own code (`pdf2epub/`, `fixtures/`, `mac/`, `windows/`) is MIT
   logical order. These were read from the reference implementation and
   checked against its output. They are algorithms and constants, written
   again in Swift with their own structure.
-  - `mac/BargCore/Sources/BargCore/VisualOrder.swift`, `PageOCR.swift`
-    (`removeNoise`), `LineReader.swift` (`LineCrop`) and `LineDetection.swift`
-    reimplement those steps.
+  - `mac/BargCore/Sources/BargCore/PageOCR.swift` (`removeNoise`),
+    `LineReader.swift` (`LineCrop`) and `LineDetection.swift` reimplement
+    those steps. The right-to-left step now uses `Bidi.swift`, ported from
+    Ketab OCR (Apache-2.0), for both reading models, as the prototype does.
   - If the model's author would rather such code carry the model's licence,
-    move these four files into their own folder under CC BY-NC 4.0.
+    move these three files into their own folder under CC BY-NC 4.0.
 - **Test vectors.** `mac/Scripts/make-test-vectors.py` runs `bina_rtl.flip`
   to produce expected values for the unit tests. The script stores outputs
   only, no model code.
@@ -90,6 +95,52 @@ may also apply. That license is based on Open RAIL-M and includes:
 Evaluation and research use is allowed under both licenses. Ask the model's
 author to clarify which license applies before you redistribute the model or a
 port of its pipeline.
+
+## Ketab OCR (right-to-left order; optional reading model)
+
+- **Author:** iw4p
+- **Source:** <https://github.com/iw4p/ketab-ocr>, models at
+  <https://huggingface.co/iw4p/ketab-ocr>
+- **License:** Apache License 2.0, for the code and every model
+  ([licenses/Apache-2.0.txt](licenses/Apache-2.0.txt)). © 2026 iw4p.
+- **Used:** `pdf2epub/bidi.py` is Ketab OCR's `src/ketab_ocr/bidi.py` at commit
+  `2153bab`, unchanged apart from a header. It turns a left-to-right reading of a
+  line into text that displays exactly as printed, for both reading models.
+- **Windows app:** `windows/BargCore/Bidi.cs` is a C# port of that `bidi.py`
+  (modified: ported to C#, with the prototype's `as_printed` added); it keeps
+  the original header and says so. `windows/BargCore/KetabReader.cs` ports
+  `pdf2epub/ketab.py`'s pre- and post-processing and is marked as modified. The
+  installer ships the licence text as `Licenses\Apache-2.0.txt`, and Settings
+  credits Ketab OCR and PaddleOCR.
+- **Optional reading model in the Windows app:** chosen in Settings (Bina stays
+  the default), or `barg-cli --reader ketab`. The app downloads the same two
+  files at the same commit and checks them against SHA-256 values in
+  `windows/BargCore/ModelStore.cs`, after showing the Apache-2.0 licence. The
+  model is never bundled with the app, and no Bina files are needed for it.
+- **Optional reading model (`--reader ketab`):** the prototype downloads two
+  model files from the author's Hugging Face repository at commit `c57c0b1`,
+  checked against SHA-256 values in `pdf2epub/ketab.py`: `models/v9.onnx` (the
+  line reader) and `book/lines.onnx` (the line detector, PaddleOCR PP-OCRv5
+  mobile, Apache-2.0, exported to ONNX by the author). Nothing from Bina is
+  used on this path. `pdf2epub/ketab.py` adapts Ketab OCR's pre- and
+  post-processing (`book/text_lines.py`, `book/analyze.py`, `ocr.py`) under the
+  same licence.
+- **In the Mac app (optional reading model):** `Bidi.swift` ports `bidi.py`;
+  `KetabOCR.swift` and `KetabText.swift` port `pdf2epub/ketab.py`; all three are
+  marked as modified.
+  - **Model files:** the author's own Core ML files, unmodified, downloaded
+    from <https://huggingface.co/iw4p/ketab-ocr> at commit
+    `c57c0b1cb1638d8e19448095d53aa41e377da4e8` after the user accepts the
+    licence, and checked against SHA-256 values in
+    `mac/BargCore/Sources/BargCore/ModelStore.swift`. They are
+    `coreml/v9.mlpackage` (the line reader), `coreml/v9_alphabet.json`, and
+    `coreml/book/lines.mlpackage` (the line detector, PaddleOCR PP-OCRv5
+    mobile, Apache-2.0). The repository's other Core ML models are not
+    downloaded. Nothing is bundled with the app.
+  - The app ships the Apache-2.0 text (`mac/Barg/Apache-2.0.txt`), and its
+    Licenses window credits Ketab OCR and PaddleOCR.
+  - Both are the same v9 reader at the same commit: the prototype runs the
+    ONNX files above, the Mac app these Core ML files.
 
 ## wordfreq (Persian word frequencies for the spelling check)
 

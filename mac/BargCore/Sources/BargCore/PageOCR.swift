@@ -9,6 +9,8 @@ public struct OCRLine: Codable, Sendable {
     /// The line read again with its superscript note markers erased (`NoteMarkers`), made while the
     /// page image is at hand; merged into `text` after the junk filter. Not part of the JSON.
     var markedReading: String?
+    /// Ketab's raised note numbers on this line, likewise (`KetabPages.markReading`).
+    var ketabMarks: KetabMarks?
 
     enum CodingKeys: String, CodingKey { case box, text, confidence }
 }

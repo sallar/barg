@@ -103,6 +103,44 @@ static class NoteMarkers
         return (byte)maxValue;
     }
 
+    /// Where the first, second and third mark of a line sit in a line Ketab re-read.
+    public const string Holders = "⁂⁑※";
+    static readonly Regex NumberAfterWord = new(@"[^\s.,،؛:!?؟»«()\[\]\-–" + Holders + "]", RegexOptions.CultureInvariant);
+
+    /// The line with each mark's number written in (`place_numbers` in pdf2epub/marks.py): `text`
+    /// is the line re-read with Holders[i] where mark i sits, `numbers` the digits read over each
+    /// mark. Null when the re-read differs from the line, a mark sits inside a word, or nothing changes.
+    public static string? PlaceNumbers(string text, string lineText, List<string> numbers)
+    {
+        var holders = Holders[..numbers.Count];
+        if (Regex.Replace(text, $"[{Holders}\\s]", "") != lineText.Replace(" ", "", StringComparison.Ordinal)
+            || holders.Any(h => text.Count(c => c == h) != 1))
+            return null;
+        var persian = numbers.Select(n => string.Concat(n.Select(c => c is >= '0' and <= '9' ? (char)('۰' + c - '0') : c))).ToList();
+        for (int i = 0; i < holders.Length; i++)
+        {
+            // Ketab often reads a raised number itself, next to the mark («باران۱⁂», «سفر دوم» ⁂۴و»):
+            // drop its copy, the mark shows where the number belongs.
+            string h = holders[i].ToString(), num = persian[i];
+            text = Regex.Replace(text, $"(?<![0-9۰-۹]){num}\\s?{h}", h);
+            text = Regex.Replace(text, $"{h}(\\s?){num}(?![0-9۰-۹])", h + "$1");
+        }
+        // A mark in the gap between two words belongs to the word before it.
+        text = Regex.Replace(text, $" ([{Holders}])(?=\\S)", "$1 ");
+        for (int i = 0; i < holders.Length; i++)
+        {
+            char h = holders[i];
+            int at = text.IndexOf(h);
+            // A note number follows a word: a mark between letters or digits is part of the word.
+            if ((at + 1 < text.Length && NumberAfterWord.IsMatch(text[at + 1].ToString()))
+                || (at > 0 && text[at - 1] is >= '0' and <= '9' or >= '۰' and <= '۹'))
+                return null;
+            text = text.Replace(" " + h, h.ToString(), StringComparison.Ordinal).Replace(h.ToString(), persian[i], StringComparison.Ordinal);
+        }
+        string placed = Layout.CollapseWhitespace(text);
+        return placed == Layout.CollapseWhitespace(lineText) ? null : placed;
+    }
+
     static string? Reread(PageImage page, Box box, List<Mark> marks, LineReader reader)
     {
         var gray = (byte[])page.Gray.Clone();
@@ -128,7 +166,7 @@ static class NoteMarkers
         foreach (var m in marks) visual.Add((m.X + m.Width / 2.0, Placeholder));
         visual = visual.OrderBy(v => v.X).ToList();  // stable: ties keep their order
         if (!visual.Any(v => v.Symbol != Placeholder)) return null;
-        var text = VisualOrder.Flip(visual.Select(v => v.Symbol).ToArray());
+        var text = Bidi.AsPrinted(visual.Select(v => v.Symbol).ToArray());
         // A note number follows a word: a mark with letters right after it was part of the word.
         for (int i = 0; i + 1 < text.Length; i++)
         {

@@ -11,6 +11,14 @@ Writes mac/BargCore/Tests/BargCoreTests/Fixtures/:
   scanned-hard.epub        the prototype's EPUB of that OCR (no cover)
   notes.ocr.json, notes.layout.json, notes.epub
                            a made-up two-page book with footnotes and note markers, and its layout and EPUB
+  notes2.ocr.json, notes2.layout.json
+                           a made-up page whose footnotes are found by letter width, a note starting
+                           mid-line, «ا.» for «۱.», and a note number glued to the next word
+  ketab.json               Ketab OCR: bidi (visual -> logical), its clean-up (tidy), our reading order,
+                           and note-number placement (marks.place_numbers)
+  scanned-hard.ketab.ocr.json, scanned-hard.ketab.layout.json, scanned-hard.ketab.epub
+                           the same as scanned-hard.*, read with Ketab (needs models/ketab-ocr, downloaded
+                           on first use)
 Everything here comes from the repository's own synthetic fixture text (fixtures/book.txt).
 """
 import json
@@ -33,13 +41,19 @@ from pdf2epub.ocr import ocr_pdf  # noqa: E402
 from pdf2epub.pipeline import clean  # noqa: E402
 from pdf2epub.marks import _merge  # noqa: E402
 from pdf2epub.layout import SUPERSCRIPT  # noqa: E402
+from pdf2epub.ocr import as_printed, reading_order  # noqa: E402
+
+from pdf2epub.bidi import logical_from_visual, visual_label  # noqa: E402
+from pdf2epub.ketab import tidy  # noqa: E402
+from pdf2epub.marks import place_numbers, HOLDERS  # noqa: E402
 from collections import Counter  # noqa: E402
 from difflib import SequenceMatcher  # noqa: E402
 import cv2  # noqa: E402
 
 book = (ROOT / "fixtures/book.txt").read_text(encoding="utf-8").replace("+", ZWNJ)
 sentences = [l.strip("# ") for l in book.splitlines() if len(l) > 20][:6]
-visual = sentences + ["سال ۱۳۲۰ (برابر 1941 میلادی) «آغاز»", "کتابِ تازه، ABC و 42 صفحه", "نمی‌دانم [چرا]؟", "plain latin"]
+visual = sentences + ["سال ۱۳۲۰ (برابر 1941 میلادی) «آغاز»", "کتابِ تازه، ABC و 42 صفحه", "نمی‌دانم [چرا]؟", "plain latin",
+                      "نویسنده (۱۳۲۰-۱۲۵۰) در", "تقریباً هر روز", "از ص ۱۲ تا ۱۹ (۹۰-۱۲۸۵)"]
 
 rng = np.random.default_rng(7)
 ctc = []
@@ -82,7 +96,8 @@ for seed in range(4):
     img[5:15, 10 + 10 * seed: 30 + 10 * seed] = rng.integers(0, 90, size=(10, 20))
     otsu.append({"pixels": img.ravel().tolist(), "threshold": int(cv2.threshold(img, 0, 1, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)[0])})
 
-(OUT / "vectors.json").write_text(json.dumps({"visualOrder": [{"text": s, "flipped": flip(s, base_rtl=True)} for s in visual],
+(OUT / "vectors.json").write_text(json.dumps({"visualOrder": [{"text": s, "flipped": flip(s, base_rtl=True),
+                                                                "printed": as_printed(flip(s, base_rtl=True))} for s in visual],
                                               "ctc": ctc, "fuzzy": fuzzy, "lexicon": lexicon, "opcodes": opcodes,
                                               "merges": merges, "otsu": otsu}, ensure_ascii=False, indent=1), encoding="utf-8")
 
@@ -111,7 +126,58 @@ note_blocks = analyze(json.loads(json.dumps(notes_ocr)))
     [{"kind": b.kind, "level": b.level, "page": b.page + 1, "text": b.text} for b in note_blocks], ensure_ascii=False, indent=1), encoding="utf-8")
 write_epub(note_blocks, OUT / "notes.epub", title="notes")
 
+# The same layout rules on footnotes that are set in the body's line height but narrower letters.
+def page2() -> dict:
+    words = paras[2].split()
+    lines, y = [], 150
+    for k in range(0, 9 * 10, 9):
+        text = " ".join(words[k:k + 9])
+        if k == 9:
+            text += " در خانه ۱ماند؟"
+        if k == 27:
+            text += " پایان سخن۲"
+        lines.append({"box": [200.0, float(y), 1000.0, float(y + 40)], "text": text, "confidence": 0.97})
+        y += 60
+    for text in ("ا. یادداشت نخست که با حرف الف خوانده شده است و ادامه دارد", "و تمام می‌شود. ۲. یادداشت دوم که در همان سطر آغاز شد"):
+        y += 20
+        lines.append({"box": [420.0, float(y), 1000.0, float(y + 42)], "text": text, "confidence": 0.97})
+    return {"width": 1200, "height": 1800, "lines": lines}
+notes2_ocr = {"dpi": 200, "pages": [page2()]}
+(OUT / "notes2.ocr.json").write_text(json.dumps(notes2_ocr, ensure_ascii=False), encoding="utf-8")
+(OUT / "notes2.layout.json").write_text(json.dumps(
+    [{"kind": b.kind, "level": b.level, "page": b.page + 1, "text": b.text} for b in analyze(json.loads(json.dumps(notes2_ocr)))],
+    ensure_ascii=False, indent=1), encoding="utf-8")
+
+logical = sentences + ["نویسنده (۱۳۲۰-۱۲۵۰) در", "سال ۱۳۲۰ (برابر 1941 میلادی) «آغاز»", "تقریباً هر روز", "دفتر دوم، ص ۴)."]
+rboxes = [rng.uniform(0, 1, size=(12, 4)) for _ in range(3)]
+rboxes = [[[float(x), float(y), float(x + 0.4 + w * 0.5), float(y + 0.03)] for x, y, w, _ in (b * [1, 1.5, 1, 1])] for b in rboxes]
+rboxes.append([[620.0, 100.0, 1000.0, 140.0], [100.0, 100.0, 480.0, 140.0], [620.0, 160.0, 1000.0, 200.0], [100.0, 161.0, 480.0, 201.0],
+               [700.0, 230.0, 1000.0, 268.0], [100.0, 232.0, 690.0, 270.0]])
+place = [("دربارهٔ «باغ کهنه» ⁂نوشته‌ای کوتاه", "دربارهٔ «باغ کهنه» نوشته‌ای کوتاه", ["3"]),
+         ("واژه‌های باران۱⁂، دریا، کوهستان۲⁑ در این دفتر", "واژه‌های باران۱، دریا، کوهستان۲ در این دفتر", ["1", "2"]),
+         ("امّا «سفر دوم» ⁂۴و بازگشت", "امّا «سفر دوم» ۴و بازگشت", ["4"]),
+         ("کتاب⁂دیگر", "کتابدیگر", ["1"]), ("آن نویسنده ⁂(۱۳۲۰-۱۲۵۰) در", "آن نویسنده (۱۳۲۰-۱۲۵۰) در", ["1"]),
+         ("درخت⁂ بلندتر و ⁑تر", "درخت بلندتر و تر", ["۵", "12"]), ("سال ۱۳۴۰⁂ خورشیدی", "سال ۱۳۴۰ خورشیدی", ["2"]),
+         ("یک دو سه", "یک دو سه چهار", ["1"])]
+(OUT / "ketab.json").write_text(json.dumps({
+    "holders": HOLDERS,
+    "bidi": [{"visual": v, "logical": logical_from_visual(v)} for v in (visual_label(t) for t in logical)],
+    "tidy": [{"text": t, "tidy": tidy(t)} for t in ("دربارهٔ خانة کهنه", "خانةٔ کهنه", "خانهة او", "خانة‌ای کوتاه", "ة تنها",
+                                                    "Euclid  .۴ از دانشمندان", "the old garden .۱ (نام باغی است",
+                                                    "متن عادی .۱ است", "River .۲ (در")],
+    "readingOrder": [{"boxes": b, "ordered": reading_order(b)} for b in rboxes],
+    "placeNumbers": [{"text": t, "line": l, "numbers": n, "expected": place_numbers(t, l, n)} for t, l, n in place],
+}, ensure_ascii=False, indent=1), encoding="utf-8")
+
 pdf = ROOT / "fixtures/out/scanned-hard.pdf"
+kocr = ocr_pdf(pdf, reader="ketab")
+clean(kocr, pdf)
+(OUT / "scanned-hard.ketab.ocr.json").write_text(json.dumps(kocr, ensure_ascii=False), encoding="utf-8")
+kblocks = analyze(kocr)
+(OUT / "scanned-hard.ketab.layout.json").write_text(json.dumps(
+    [{"kind": b.kind, "level": b.level, "page": b.page + 1, "text": b.text} for b in kblocks], ensure_ascii=False, indent=1), encoding="utf-8")
+write_epub(kblocks, OUT / "scanned-hard.ketab.epub", title=next(b.text for b in kblocks if b.kind == "title"))
+
 ocr = ocr_pdf(pdf)
 clean(ocr, pdf)
 (OUT / "scanned-hard.ocr.json").write_text(json.dumps(ocr, ensure_ascii=False), encoding="utf-8")

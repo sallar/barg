@@ -17,8 +17,9 @@ public struct Block: Sendable, Encodable {
 
     /// The text without note references, for labels (table of contents, titles, the app's contents list).
     public var plainText: String {
-        Layout.noteRef.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
-            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        // On code points: a space followed by a half-space or a vowel mark is one Swift Character,
+        // and splitting on Character whitespace would drop the mark.
+        Layout.collapseWhitespace(Layout.noteRef.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: ""))
     }
 
     /// The prototype's `--dump-layout` shape, with 1-based page numbers.
@@ -34,7 +35,7 @@ struct LayoutLine: Sendable {
     let id: Int  // position in the book, for rules that remember a line
     let page: Int
     let x0, y0, x1, y1: Double
-    let text: String
+    var text: String  // a footnote line read «ا.» is rewritten «۱.»
 
     var h: Double { y1 - y0 }
     var cy: Double { (y0 + y1) / 2 }
@@ -69,6 +70,7 @@ enum Layout {
     static let sentenceEnd = Set(".!?؟:؛،»\"…۰-–—)".unicodeScalars)
     static let headerRepeat = 3.0    // an edge line repeated on this many pages is a running header, whatever the book's length
     static let noteHeight = 0.85     // footnote lines are set at most this × the page's text line height ...
+    static let notePitch = 0.88      // ... or their letters are this × narrower than the page's (box heights vary with tall letters) ...
     /// Left by the OCR step where it erased a superscript note marker.
     static let superscript: Unicode.Scalar = "\u{E000}"
     /// A link to a note, as layout writes it into block text: U+E001, the note's id, U+E002.
@@ -76,6 +78,8 @@ enum Layout {
 
     private static let digits = try! NSRegularExpression(pattern: "[0-9۰-۹٠-٩]")
     static let noteStart = try! NSRegularExpression(pattern: "^\\s*([0-9۰-۹]{1,2})\\s*[.\\-)–]\\s*")  // ... or start with «۱.» / «1.»
+    static let noteInside = try! NSRegularExpression(pattern: "[.)»]\\s+[0-9۰-۹]{1,2}\\s*\\.\\s")  // ... or start a note after one ends («است. ۲. نام»)
+    static let noteOne = try! NSRegularExpression(pattern: "^\\s*ا\\s*\\.\\s")  // «۱.» read as «ا.» at the start of a small line
     static let noteSplit = try! NSRegularExpression(pattern: "(?:^|(?<=\\s)|(?<=[^\\s0-9۰-۹]))([0-9۰-۹]{1,2})\\s*[.,\\-)–]\\s+")
     private static let part = try! NSRegularExpression(pattern: "^\\s*(قسمت|بخش|دفتر|جلد)[\\s\u{200C}]")
     private static let chapter = try! NSRegularExpression(pattern: "^\\s*(فصل|باب|گفتار)[\\s\u{200C}]")
@@ -91,7 +95,17 @@ enum Layout {
 
     static func cleanText(_ text: String) -> String {
         let translated = String(scalars: text.unicodeScalars.map { arabicToPersian[$0] ?? $0 })
-        return collapseWhitespace(replacing(kashida, in: translated, with: ""))
+        // One form for he with hamza (Bina writes «ۀٔ» or «ۀ»). On code points: «ۀ» is precomposed, and
+        // Foundation's canonical matching would also find «ە» + hamza.
+        var scalars = Array(replacing(kashida, in: translated, with: "").unicodeScalars)
+        for (old, new) in [(["\u{06C0}", "\u{0654}"], ["\u{0647}", "\u{0654}"]), (["\u{06C0}"], ["\u{0647}", "\u{0654}"])] as [([Unicode.Scalar], [Unicode.Scalar])] {
+            var out: [Unicode.Scalar] = [], i = 0
+            while i < scalars.count {
+                if i + old.count <= scalars.count && Array(scalars[i..<(i + old.count)]) == old { out += new; i += old.count } else { out.append(scalars[i]); i += 1 }
+            }
+            scalars = out
+        }
+        return collapseWhitespace(String(scalars: scalars))
     }
 
     static func analyze(_ pages: [OCRPage]) -> [Block] {
@@ -121,7 +135,12 @@ enum Layout {
 
         func isHeading(_ l: LayoutLine) -> Bool {
             let (left, right) = margins[l.page]
+            // A heading doesn't end a sentence: a short last line («نمی‌کردم.») can look tall when the
+            // detector's box takes in its tall letters.
+            var text = Array(l.text.unicodeScalars)
+            while let last = text.last, last.properties.isWhitespace || isNoteDigit(last) || last == superscript { text.removeLast() }
             return l.h >= headingHeight * bodyHeight && (l.x1 - l.x0) < 0.85 * (right - left)
+                && !(text.last.map { ".،؛".unicodeScalars.contains($0) } ?? false)
         }
         func isCentered(_ l: LayoutLine) -> Bool {
             let (left, right) = margins[l.page]
@@ -235,7 +254,7 @@ enum Layout {
         let need = min(max(2, repeatShare * Double(pages.count)), headerRepeat)
         var keep = pages.map { [Bool](repeating: true, count: $0.count) }
         for line in edgeLines {
-            let words = pages[line.page][line.index].text.split(separator: " ")
+            let words = Self.words(pages[line.page][line.index].text)
             let numbered = contains(digits, String(words.first! + words.last!))
             let repeats = edgeLines.filter { $0.page != line.page && Fuzzy.ratio(line.key, $0.key) >= 85 }.count
             if line.key.isEmpty                                    // a lone page number
@@ -320,7 +339,7 @@ enum Layout {
             let g = pageGap[l.page]
             let wideAbove = before != nil && before!.page == l.page && l.y0 - before!.y1 > 4 * g
             let wideBelow = after != nil && after!.page == l.page && after!.y0 - l.y1 > 1.5 * g
-            if wideAbove && wideBelow && b.text.split(whereSeparator: \.isWhitespace).count <= 10 {
+            if wideAbove && wideBelow && words(b.text).count <= 10 {
                 (blocks[i].kind, blocks[i].level) = (.heading, 3)
             }
         }
@@ -340,13 +359,26 @@ enum Layout {
         return String(scalars: scalars)
     }
 
-    /// `" ".join(text.split())`.
-    static func collapseWhitespace(_ text: String) -> String {
+    /// `text.split()`, on code points (a space followed by a half-space or a mark is one Swift Character).
+    static func words(_ text: String) -> [String] {
         var words: [[Unicode.Scalar]] = [[]]
         for s in text.unicodeScalars {
             if s.properties.isWhitespace { if !words[words.count - 1].isEmpty { words.append([]) } } else { words[words.count - 1].append(s) }
         }
-        return words.filter { !$0.isEmpty }.map { String(scalars: $0) }.joined(separator: " ")
+        return words.filter { !$0.isEmpty }.map { String(scalars: $0) }
+    }
+
+    /// `text.strip()`: without leading and trailing white space, on code points.
+    static func stripped(_ text: String) -> String {
+        let s = Array(text.unicodeScalars)
+        guard let first = s.firstIndex(where: { !$0.properties.isWhitespace }) else { return "" }
+        let last = s.lastIndex(where: { !$0.properties.isWhitespace })!
+        return String(scalars: s[first...last])
+    }
+
+    /// `" ".join(text.split())`.
+    static func collapseWhitespace(_ text: String) -> String {
+        words(text).joined(separator: " ")
     }
 
     private static func contains(_ regex: NSRegularExpression, _ text: String) -> Bool {

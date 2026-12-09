@@ -24,10 +24,10 @@ import numpy as np
 from collections import Counter
 
 from .correct import BOOK_MIN_COUNT, WORD, Lexicon, Reader
-from .layout import SUPERSCRIPT
-from .ocr import render_pages
+from .layout import NOTE_START, SUPERSCRIPT
+from .ocr import as_printed, render_pages
 
-CACHE_VERSION = 4
+CACHE_VERSION = 12
 ABOVE = 0.15      # a superscript's bottom is at least this x line height above the baseline
 MAX_ASPECT = 0.85  # digits are taller than wide (the separate top stroke of ک/گ is not)
 MIN_H = 0.30      # taller than this x line height (dots, hamza, tanwin and diacritics are smaller)
@@ -87,7 +87,7 @@ def _reread(reader: Reader, gray: np.ndarray, box, marks) -> str | None:
     visual.sort(key=lambda v: v[0])  # left to right, as the reader sees the line
     if not any(c != PLACEHOLDER for _, c in visual):
         return None
-    text = reader.flip("".join(c for _, c in visual), base_rtl=True)
+    text = as_printed("".join(c for _, c in visual))
     # a note number follows a word: a mark with letters right after it was part of the word
     if re.search(PLACEHOLDER + r"[^\s.,،؛:!?؟»«()\[\]\-–0-9۰-۹" + PLACEHOLDER + "]", text):
         return None
@@ -101,11 +101,11 @@ def mark_notes(ocr: dict, pdf_path: Path) -> int:
     if cache_path.exists():
         changes = json.loads(cache_path.read_text(encoding="utf-8"))
     else:
-        changes = _find(ocr, pdf_path)
+        changes = _find_ketab(ocr, pdf_path) if ocr.get("reader") == "ketab" else _find(ocr, pdf_path)
         cache_path.write_text(json.dumps(changes, ensure_ascii=False), encoding="utf-8")
     for c in changes:
         ocr["pages"][c["page"]]["lines"][c["line"]]["text"] = c["text"]
-    return sum(c["text"].count(SUPERSCRIPT) for c in changes)
+    return sum(c.get("marks", c["text"].count(SUPERSCRIPT)) for c in changes)
 
 
 DEBRIS = set("أآاءو؟?'،,ٔ()" + "۰۱۲۳۴۵۶۷۸۹0123456789")  # what a misread superscript turns into
@@ -156,7 +156,7 @@ def _merge(old: str, new: str, real_word) -> str | None:
             chars.append(c)
     chars.append(SUPERSCRIPT * out.count(len(old)))
     text = " ".join("".join(chars).split())
-    # a note marker belongs to the word before it: «عرفی» ⟦*⟧مقاله» -> «عرفی»⟦*⟧ مقاله»
+    # a note marker belongs to the word before it: «کهنه» ⟦*⟧نوشته» -> «کهنه»⟦*⟧ نوشته»
     text = re.sub(f" ({SUPERSCRIPT}+)(?=\\S)", r"\1 ", text)
     return re.sub(f"({SUPERSCRIPT}+)(?=[^\\s{SUPERSCRIPT}.,،؛:!?؟»)])", r"\1 ", text)
 
@@ -180,3 +180,66 @@ def _find(ocr: dict, pdf_path: Path) -> list[dict]:
         print(f"\r  finding note markers, page {pi + 1}/{n}  ({time.time() - start:.0f}s)", end="", file=sys.stderr)
     print(file=sys.stderr)
     return changes
+
+
+def _find_ketab(ocr: dict, pdf_path: Path) -> list[dict]:
+    """Ketab never sees a raised note number (its line crops stop at the line). For each mark
+    found on the image, the line is read again with room above it to read the number printed
+    there; a mark with no number is dropped (a dot, a pen mark, a letter's tall stroke). The
+    number is written into the text right after the word it follows («دریا۲»), where the
+    layout links it to the note with that number. The line changes only if its text otherwise
+    stays exactly the same."""
+    from .ketab import MODEL_DIR, Reader as KetabReader
+    reader = KetabReader(MODEL_DIR)
+    changes, start, n = [], time.time(), len(ocr["pages"])
+    for pi, image in render_pages(pdf_path, ocr.get("dpi", 200)):
+        gray = np.asarray(image.convert("L"))
+        lines = ocr["pages"][pi]["lines"]
+        # no numbered note at the foot of the page, no note markers (an index page's «تهران ۱۴۶»)
+        if not any(NOTE_START.match(l["text"]) for l in lines[len(lines) // 2:]):
+            continue
+        for li, line in enumerate(lines):
+            marks = find_superscripts(gray, line["box"])
+            if not marks or len(marks) > MAX_MARKS:
+                continue
+            numbers = reader.mark_numbers(gray, line["box"], marks)
+            marks = [m for m, num in zip(marks, numbers) if num]
+            numbers = [num for num in numbers if num]
+            if not marks:
+                continue
+            text = place_numbers(reader.read_with_marks(gray, line["box"], marks, HOLDERS), line["text"], numbers)
+            if text is None:
+                continue
+            changes.append({"page": pi, "line": li, "text": text, "marks": len(numbers)})
+        print(f"\r  finding note markers, page {pi + 1}/{n}  ({time.time() - start:.0f}s)", end="", file=sys.stderr)
+    print(file=sys.stderr)
+    return changes
+
+
+HOLDERS = "⁂⁑※"  # where the first, second and third mark of a line sit in a re-read line
+FA_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
+
+
+def place_numbers(text: str, line_text: str, numbers: list[str]) -> str | None:
+    """The line with each mark's number written in: `text` is the line re-read with HOLDERS[i]
+    where mark i sits, `numbers` the digits read over each mark. None when the re-read differs
+    from the line, a mark sits inside a word, or nothing changes."""
+    holders = HOLDERS[:len(numbers)]
+    if re.sub(f"[{HOLDERS}\\s]", "", text) != line_text.replace(" ", "") or any(text.count(h) != 1 for h in holders):
+        return None
+    numbers = [num.translate(FA_DIGITS) for num in numbers]
+    for h, num in zip(holders, numbers):
+        # Ketab often reads a raised number itself, next to the mark («باران۱⁂»,
+        # «سفر دوم» ⁂۴و»): drop its copy, the mark shows where the number belongs
+        text = re.sub(f"(?<![0-9۰-۹]){num}\\s?{h}", h, text)
+        text = re.sub(f"{h}(\\s?){num}(?![0-9۰-۹])", h + r"\1", text)
+    # a mark in the gap between two words belongs to the word before it
+    text = re.sub(f" ([{HOLDERS}])(?=\\S)", r"\1 ", text)
+    for h, num in zip(holders, numbers):
+        at = text.index(h)
+        # a note number follows a word: a mark between letters or digits is part of the word
+        if re.match(r"[^\s.,،؛:!?؟»«()\[\]\-–" + HOLDERS + "]", text[at + 1:at + 2]) or \
+                re.match(r"[0-9۰-۹]", text[at - 1:at]):
+            return None
+        text = text.replace(" " + h, h).replace(h, num)
+    return None if text.split() == line_text.split() else " ".join(text.split())

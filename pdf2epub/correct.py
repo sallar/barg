@@ -24,12 +24,25 @@ from pathlib import Path
 
 import numpy as np
 
+from .bidi import visual_label
 from .ocr import MODEL_DIR, render_pages
 
 ZWNJ = "‌"
 LETTERS = "ابپتثجچحخدذرزژسشصضطظعغفقکگلمنوهیآأئؤةءي" + "ك"
 ALPHABET = "ابپتثجچحخدذرزژسشصضطظعغفقکگلمنوهیآئ" + ZWNJ
+MARKS = "\u064b-\u0652\u0654\u0655\u0670"  # vowel marks, shadda, hamza above/below: part of a word
 WORD = re.compile(f"[{LETTERS}{ZWNJ}]+")
+BARE = re.compile(f"[{MARKS}]")
+MARK_CHARS = re.compile(f"[{MARKS}]+")
+
+
+def inside_marks(text: str, m: re.Match) -> bool:
+    """A fragment of a word with a vowel mark inside it («بن» of «بنّایی»): not a word on its
+    own, so not a spelling suspect. A mark at the end of a word («مثلاً») doesn't count."""
+    after = MARK_CHARS.match(text, m.end())
+    if after and after.end() < len(text) and WORD.match(text, after.end()):
+        return True
+    return m.start() > 0 and bool(MARK_CHARS.match(text[m.start() - 1]))
 PREFIXES = ("نمی", "می", "بی", "ن", "ب")
 SUFFIXES = ("هایشان", "هایمان", "هایتان", "هایی", "های", "ها", "یشان", "یمان", "ترین", "تر", "شان", "مان", "تان",
             "ای", "ی", "ات", "ان", "ین", "ند", "ید", "یم", "م", "ت", "ش", "ه", "را")
@@ -39,7 +52,7 @@ MIN_LEN = 3          # shorter readings have too many neighbours to correct safe
 JOINED = ("و", "را", "به", "ب", "که", "از", "در", "با", "تا", "هم", "این", "آن")  # older books join these to the next word
 MARGIN = 4.0         # how much less likely (nats of CTC log-probability) the image may find a candidate
 BOOK_MIN_COUNT = 3   # a word the book uses this often, read confidently, counts as a known word
-CACHE_VERSION = 3
+CACHE_VERSION = 6
 
 
 class Lexicon:
@@ -49,9 +62,11 @@ class Lexicon:
         self.book = {w for w, n in book_words.items() if n >= BOOK_MIN_COUNT}
 
     def zipf(self, w: str) -> float:
+        w = BARE.sub("", w)  # word lists are written without vowel marks
         return max(self._zipf(w), self._zipf(w.replace(ZWNJ, "")))
 
     def known(self, w: str) -> bool:
+        w = BARE.sub("", w)
         if w in self.book or self.zipf(w) > 0:
             return True
         bare = w.replace(ZWNJ, "")
@@ -127,7 +142,7 @@ class Reader:
         return lp[0, : int(ln[0])]
 
     def score(self, lp, text: str) -> float:
-        visual = self.flip(text, base_rtl=True)  # the reader emits characters left to right
+        visual = visual_label(text)  # the reader emits characters left to right, as displayed
         if any(c not in self.ids for c in visual):
             return -math.inf
         return _ctc_logprob(lp, [self.ids[c] for c in visual])
@@ -140,7 +155,7 @@ JUNK_KNOWN = 0.5     # ... and mostly not words
 def drop_junk(ocr: dict) -> int:
     """Removes lines that are stamps, library seals or handwriting rather than
     printed text: low OCR confidence and mostly unknown words. Returns how many."""
-    book = Counter(w for p in ocr["pages"] for l in p["lines"] if l["confidence"] >= 0.95 for w in WORD.findall(l["text"]))
+    book = Counter(BARE.sub("", w) for p in ocr["pages"] for l in p["lines"] if l["confidence"] >= 0.95 for w in WORD.findall(l["text"]))
     lex = Lexicon(book)
     dropped = 0
     for p in ocr["pages"]:
@@ -174,12 +189,16 @@ def _find(ocr: dict, pdf_path: Path) -> list[dict]:
     book = Counter(w for p in ocr["pages"] for l in p["lines"] if l["confidence"] >= 0.95
                    for w in WORD.findall(l["text"]))
     lex = Lexicon(book)
-    reader = Reader()
+    if ocr.get("reader") == "ketab":
+        from .ketab import Reader as KetabReader, ensure_models
+        reader = KetabReader(ensure_models())
+    else:
+        reader = Reader()
     changes, start, n = [], time.time(), len(ocr["pages"])
     for pi, image in render_pages(pdf_path, ocr.get("dpi", 200)):
         lines = ocr["pages"][pi]["lines"]
         suspects = [(li, m) for li, l in enumerate(lines) for m in WORD.finditer(l["text"])
-                    if len(m.group()) >= MIN_LEN and not lex.known(m.group())]
+                    if len(m.group()) >= MIN_LEN and not inside_marks(l["text"], m) and not lex.known(m.group())]
         if suspects:
             gray = np.asarray(image.convert("L"))
             by_line: dict[int, list] = {}

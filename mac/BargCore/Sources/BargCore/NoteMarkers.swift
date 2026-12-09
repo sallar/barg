@@ -116,7 +116,7 @@ enum NoteMarkers {
         for m in marks { visual.append((Double(m.x) + Double(m.width) / 2, placeholder)) }
         visual = visual.enumerated().sorted { $0.element.x != $1.element.x ? $0.element.x < $1.element.x : $0.offset < $1.offset }.map(\.element)
         guard visual.contains(where: { $0.symbol != placeholder }) else { return nil }
-        let text = VisualOrder.flip(visual.map(\.symbol))
+        let text = PrintedOrder.asPrinted(visual.map(\.symbol))
         // A note number follows a word: a mark with letters right after it was part of the word.
         let allowedAfter = Set(".,،؛:!?؟»«()[]-–0123456789۰۱۲۳۴۵۶۷۸۹".unicodeScalars).union([placeholder])
         for (i, s) in text.enumerated() where s == placeholder && i + 1 < text.count {
@@ -163,6 +163,63 @@ enum NoteMarkers {
         // A note marker belongs to the word before it: «عرفی» ⟦*⟧مقاله» → «عرفی»⟦*⟧ مقاله».
         text = markerBeforeWord.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "$1 ")
         return markerGluedToWord.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "$1 ")
+    }
+
+    /// Writes Ketab's raised note numbers into the lines (port of `marks._find_ketab` after its
+    /// image work, which `KetabPages.markReading` does during OCR). Pages with no numbered note in
+    /// their lower half get none: an index page's «تهران ۱۴۶» is not a note. Returns how many.
+    static func placeKetabMarkers(_ pages: inout [OCRPage]) -> Int {
+        var placed = 0
+        for p in pages.indices {
+            let lines = pages[p].lines
+            guard lines[(lines.count / 2)...].contains(where: { line in
+                Layout.noteStart.firstMatch(in: line.text, options: .anchored, range: NSRange(line.text.startIndex..., in: line.text)) != nil
+            }) else { continue }
+            for l in lines.indices {
+                guard let marks = lines[l].ketabMarks,
+                      let text = placeNumbers(marks.reading, line: lines[l].text, numbers: marks.numbers) else { continue }
+                pages[p].lines[l].text = text
+                placed += marks.numbers.count
+            }
+        }
+        return placed
+    }
+
+    /// Where the first, second and third mark of a line sit in a Ketab re-read line.
+    static let holders: [Unicode.Scalar] = ["⁂", "⁑", "※"]
+
+    /// The line with each mark's number written in (port of `marks.place_numbers`): `text` is the
+    /// line re-read with `holders[i]` where mark i sits, `numbers` the digits read over each mark.
+    /// nil when the re-read differs from the line, a mark sits inside a word, or nothing changes.
+    static func placeNumbers(_ reread: String, line: String, numbers rawNumbers: [String]) -> String? {
+        let holders = Array(Self.holders.prefix(rawNumbers.count))
+        let allHolders = String(scalars: Self.holders)
+        let withoutHolders = reread.unicodeScalars.filter { !Self.holders.contains($0) && !$0.properties.isWhitespace }
+        guard String(scalars: withoutHolders) == line.replacingOccurrences(of: " ", with: ""),
+              holders.allSatisfy({ h in reread.unicodeScalars.filter { $0 == h }.count == 1 }) else { return nil }
+        let numbers = rawNumbers.map { n in
+            String(scalars: n.unicodeScalars.map { ("0"..."9").contains($0) ? Unicode.Scalar($0.value - 0x30 + 0x6F0)! : $0 })
+        }
+        var text = reread
+        for (h, num) in zip(holders, numbers) {
+            // Ketab often reads a raised number itself, next to the mark («باران۱⁂», «سفر دوم» ⁂۴و): drop
+            // its copy, the mark shows where the number belongs.
+            let n = NSRegularExpression.escapedPattern(for: num), hh = String(h)
+            text = try! NSRegularExpression(pattern: "(?<![0-9۰-۹])\(n)\\s?\(hh)").replacing(in: text, with: hh)
+            text = try! NSRegularExpression(pattern: "\(hh)(\\s?)\(n)(?![0-9۰-۹])").replacing(in: text, with: hh + "$1")
+        }
+        // A mark in the gap between two words belongs to the word before it.
+        text = try! NSRegularExpression(pattern: " ([\(allHolders)])(?=\\S)").replacing(in: text, with: "$1 ")
+        let wordGlue = Set(" .,،؛:!?؟»«()[]-–".unicodeScalars).union(Self.holders)
+        for (h, num) in zip(holders, numbers) {
+            let scalars = Array(text.unicodeScalars)
+            let at = scalars.firstIndex(of: h)!
+            // A note number follows a word: a mark between letters or digits is part of the word.
+            if at + 1 < scalars.count, !scalars[at + 1].properties.isWhitespace, !wordGlue.contains(scalars[at + 1]) { return nil }
+            if at > 0, Layout.isNoteDigit(scalars[at - 1]) { return nil }
+            text = text.replacingOccurrences(of: " " + String(h), with: String(h)).replacingOccurrences(of: String(h), with: num)
+        }
+        return Layout.words(text) == Layout.words(line) ? nil : Layout.collapseWhitespace(text)
     }
 
     private static let markerBeforeWord = try! NSRegularExpression(pattern: " (\u{E000}+)(?=\\S)")

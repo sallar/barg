@@ -140,12 +140,30 @@ sealed partial class Cover : Grid
     }
 }
 
-/// First run: what will be downloaded, from whom, and under which licence. Nothing is
-/// downloaded until the user accepts the licence.
+/// Setting up a reading model: the choice between the models, side by side with the same facts for
+/// each, then the chosen one's licence and one button that downloads it. The same content and order
+/// as the Mac's setup screen. Nothing is downloaded until the licence is accepted.
 sealed partial class SetupView : Grid
 {
-    readonly ModelSetup setup;
-    readonly CheckBox accept = new() { Content = $"I accept the model’s license, {ModelStore.LicenseName}" };
+    sealed class Option
+    {
+        public required ModelSetup Setup;
+        public required Border Card;
+        public required RadioButton Radio;
+        public required Border Installed;
+    }
+
+    readonly IReadOnlyDictionary<ReadingModel, ModelSetup> setups;
+    readonly AppSettings settings;
+    readonly Action chosen;
+    readonly Dictionary<ReadingModel, Option> options = [];
+    readonly Grid choices = new() { ColumnSpacing = 12, RowSpacing = 12 };
+    readonly TextBlock title = new() { Style = Styles.Get("TitleTextBlockStyle") };
+    // The tick belongs to this page: switching models clears it, and a new page (damaged files
+    // found at launch, a model removed in Settings) starts without it. Nothing remembers it.
+    readonly CheckBox accept = new() { MinWidth = 0 };
+    readonly TextBlock acceptText = new() { TextWrapping = TextWrapping.Wrap };
+    readonly TextBlock terms = new() { Style = Styles.Get("SecondaryCaption"), TextWrapping = TextWrapping.Wrap };
     readonly Button download = new() { Style = Styles.Get("AccentButtonStyle"), MinWidth = 120 };
     readonly ProgressBar progress = new() { Maximum = 1, MinWidth = 160, VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock progressText = new() { Style = Styles.Get("SecondaryBody"), VerticalAlignment = VerticalAlignment.Center };
@@ -153,69 +171,64 @@ sealed partial class SetupView : Grid
     readonly FontIcon statusIcon = new() { FontSize = 16, VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock statusText = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, IsTextSelectionEnabled = true };
     readonly StackPanel message;
+    ReadingModel selected, followed;  // followed: the Settings choice last seen, to follow changes made there
+    bool twoColumns;
 
-    public SetupView(ModelSetup setup)
+    /// `chosen` runs when the user picks a model that is already on this PC.
+    public SetupView(IReadOnlyDictionary<ReadingModel, ModelSetup> setups, AppSettings settings, Action chosen)
     {
-        this.setup = setup;
+        this.setups = setups;
+        this.settings = settings;
+        this.chosen = chosen;
+        selected = followed = settings.Reader;
         RowDefinitions.Add(new RowDefinition());
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
         var icon = new Image { Source = new BitmapImage(new Uri(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Barg.png"))), Width = 72, Height = 72 };
         AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
-        var welcome = new StackPanel
+        AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level1);
+        var intro = new StackPanel
         {
-            Orientation = Orientation.Horizontal,
-            Spacing = 16,
-            Children =
-            {
-                icon,
-                new StackPanel
-                {
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Spacing = 2,
-                    Children =
-                    {
-                        Ui.Text("Welcome to Barg", "TitleTextBlockStyle"),
-                        Ui.Text("Persian PDF books, ready to read as right-to-left EPUBs.", "SecondaryBody"),
-                    },
-                },
-            },
+            VerticalAlignment = VerticalAlignment.Center,
+            Spacing = 4,
+            Children = { title, Ui.Text("Barg reads your Persian books with an OCR model that runs on this PC. Models aren’t part of the app: choose one and Barg downloads it once. Your books are never uploaded.", "SecondaryBody") },
+        };
+        Grid.SetColumn(intro, 1);
+        var welcome = new Grid
+        {
+            ColumnSpacing = 16,
+            Margin = new Thickness(0, 0, 0, 20),
+            ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition() },
+            Children = { icon, intro },
         };
 
-        var details = new Grid { ColumnSpacing = 24, RowSpacing = 12, ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition() } };
-        void Row(string label, UIElement value)
-        {
-            int row = details.RowDefinitions.Count;
-            details.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var name = Ui.Text(label);
-            Grid.SetRow(name, row);
-            Grid.SetRow((FrameworkElement)value, row);
-            Grid.SetColumn((FrameworkElement)value, 1);
-            details.Children.Add(name);
-            details.Children.Add(value);
-        }
-        static HyperlinkButton Link(string text, Uri uri) => new() { Content = text, NavigateUri = uri, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
-        Row("Model", Ui.Text(ModelStore.Name, "SecondaryBody"));
-        Row("Author", Ui.Text(ModelStore.Author, "SecondaryBody"));
-        Row("Size", Ui.Text(Ui.Bytes(ModelStore.DownloadSize), "SecondaryBody"));
-        Row("Source", Link($"huggingface.co/{ModelStore.Repository}", ModelStore.ModelUrl));
-        Row("License", Link(ModelStore.LicenseName, ModelStore.LicenseUrl));
+        // Bina first: it is the default, and the order matches Settings.
+        foreach (var model in Enum.GetValues<ReadingModel>()) options[model] = MakeOption(setups[model]);
+        choices.SizeChanged += (_, e) => Arrange(e.NewSize.Width >= 600);
+        Arrange(true);
 
         accept.Checked += (_, _) => Update();
         accept.Unchecked += (_, _) => Update();
         var form = new StackPanel
         {
-            Spacing = 16,
+            Spacing = 12,
             Padding = new Thickness(32, 24, 32, 24),
-            MaxWidth = 640,
+            MaxWidth = 680,
             Children =
             {
                 welcome,
-                Ui.Text("Barg reads Persian text with Bina 0.4 Microscopy, an OCR model made by Reza2kn. The model isn’t part of the app: Barg downloads it once from its author’s Hugging Face page and keeps it on this PC. Your books are converted entirely on this PC and never uploaded.", "SecondaryBody"),
-                new TextBlock { Text = "What Will Be Downloaded", Style = Styles.Get("BodyStrongTextBlockStyle"), Margin = new Thickness(0, 8, 0, 0) },
-                new Border { Style = Styles.Get("Card"), Child = details },
-                accept,
-                Ui.Text("The license allows non-commercial use only: you may not sell the model, books made with it, or a service built on it. It also asks you to credit the author.", "SecondaryCaption"),
+                Section("Choose a Reading Model"),
+                choices,
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children =
+                    {
+                        new FontIcon { Glyph = "", FontSize = 14, Style = Styles.Get("SecondaryIcon"), VerticalAlignment = VerticalAlignment.Center },
+                        Ui.Text("Each can work better on different books. You can download the other one later in Settings and try both.", "SecondaryCaption"),
+                    },
+                },
             },
         };
         Children.Add(new ScrollViewer { Content = form, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
@@ -223,7 +236,15 @@ sealed partial class SetupView : Grid
         AutomationProperties.SetName(progress, "Downloading the reading model");
         downloading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { progress, progressText } };
         message = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { statusIcon, statusText } };
-        download.Click += async (_, _) => await setup.Download();
+        accept.Content = acceptText;
+        download.Click += async (_, _) =>
+        {
+            var setup = setups[selected];
+            settings.Reader = selected;
+            settings.Save();
+            if (setup.Current is ModelSetup.Phase.Ready) chosen();
+            else await setup.Download();  // its Changed event moves the window on
+        };
         Grid.SetColumn(download, 1);
         var bar = new Border
         {
@@ -232,34 +253,183 @@ sealed partial class SetupView : Grid
             {
                 ColumnSpacing = 16,
                 ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } },
-                Children = { downloading, message, download },
+                Children = { new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { downloading, message, accept, terms } }, download },
             },
         };
         Grid.SetRow(bar, 1);
         Children.Add(bar);
+        ShowSelected();
+    }
+
+    static TextBlock Section(string text)
+    {
+        var header = new TextBlock { Text = text, Style = Styles.Get("BodyStrongTextBlockStyle"), Margin = new Thickness(0, 8, 0, 0) };
+        AutomationProperties.SetHeadingLevel(header, AutomationHeadingLevel.Level2);
+        return header;
+    }
+
+    static string ShortName(ReadingModel model) => model == ReadingModel.Ketab ? "Ketab" : "Bina";
+    // The card name without its file format, as both the setup page and Settings show it.
+    internal static string DisplayName(ModelCard card) => card.Name.Replace(" (ONNX)", "");
+
+    static Microsoft.UI.Xaml.Documents.Hyperlink InlineLink(string text, Uri uri)
+    {
+        var link = new Microsoft.UI.Xaml.Documents.Hyperlink { NavigateUri = uri };
+        link.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = text });
+        return link;
+    }
+
+    /// A model as a selectable card: its name, a one-line summary, and the same rows for each (as on the Mac).
+    Option MakeOption(ModelSetup setup)
+    {
+        var card = setup.Card;
+        bool ketab = card.Model == ReadingModel.Ketab;
+        // Facts only, the same rows for each: neither model is presented as the better one.
+        string summary = ketab ? "A newer model, made for printed Persian books." : "The model Barg launched with, made for Persian scans.";
+        (string Label, string Value)[] rows =
+        [
+            ("Download", Ui.Bytes(card.DownloadSize)),
+            ("License", $"{card.LicenseName}, {(card.NeedsAcceptance ? "non-commercial use only" : "free for any use")}"),
+        ];
+
+        var facts = new Grid { ColumnSpacing = 12, RowSpacing = 6, ColumnDefinitions = { new ColumnDefinition { Width = new GridLength(72) }, new ColumnDefinition() } };
+        foreach (var (label, value) in rows)
+        {
+            int row = facts.RowDefinitions.Count;
+            facts.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var name = Ui.Text(label, "SecondaryCaption");
+            var text = Ui.Text(value, "CaptionTextBlockStyle");
+            Grid.SetRow(name, row);
+            Grid.SetRow(text, row);
+            Grid.SetColumn(text, 1);
+            facts.Children.Add(name);
+            facts.Children.Add(text);
+        }
+
+        var installed = new Border
+        {
+            Style = Styles.Get("Tag"),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = Ui.Text("On this PC", "CaptionTextBlockStyle"),
+            Visibility = Visibility.Collapsed,
+        };
+        Grid.SetColumn(installed, 1);
+        var heading = new Grid
+        {
+            ColumnSpacing = 8,
+            ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } },
+            Children = { Ui.Text(DisplayName(card), "BodyStrongTextBlockStyle"), installed },
+        };
+        var radio = new RadioButton
+        {
+            GroupName = "ReadingModel",
+            VerticalAlignment = VerticalAlignment.Top,  // both cards' names on one line, whatever their length
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            IsChecked = card.Model == selected,
+            Content = new StackPanel
+            {
+                Spacing = 4,
+                Children =
+                {
+                    heading,
+                    Ui.Text(summary, "SecondaryBody"),
+                    new Border { Style = Styles.Get("Divider"), Margin = new Thickness(0, 8, 0, 4) },
+                    facts,
+                },
+            },
+        };
+        AutomationProperties.SetName(radio, DisplayName(card));
+        AutomationProperties.SetHelpText(radio, summary + " " + string.Join(". ", rows.Select(r => $"{r.Label}: {r.Value}")) + ".");
+        radio.Checked += (_, _) =>
+        {
+            selected = card.Model;
+            accept.IsChecked = false;  // acceptance is for one licence
+            ShowSelected();
+        };
+        var border = new Border { Style = Styles.Get("OptionCard"), Child = radio };
+        border.Tapped += (_, _) => { if (radio.IsEnabled) radio.IsChecked = true; };  // the whole card, padding too
+        return new Option { Setup = setup, Card = border, Radio = radio, Installed = installed };
+    }
+
+    /// Two columns when they fit, otherwise one above the other.
+    void Arrange(bool wide)
+    {
+        if (wide == twoColumns && choices.Children.Count > 0) return;
+        twoColumns = wide;
+        choices.Children.Clear();
+        choices.ColumnDefinitions.Clear();
+        choices.RowDefinitions.Clear();
+        int i = 0;
+        foreach (var option in options.Values)
+        {
+            if (wide) choices.ColumnDefinitions.Add(new ColumnDefinition());
+            else choices.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Grid.SetColumn(option.Card, wide ? i : 0);
+            Grid.SetRow(option.Card, wide ? 0 : i);
+            choices.Children.Add(option.Card);
+            i++;
+        }
+    }
+
+    /// The selected model's licence beside the button, and the cards' outlines.
+    void ShowSelected()
+    {
+        var card = setups[selected].Card;
+        foreach (var (model, option) in options)
+            option.Card.Style = Styles.Get(model == selected ? "OptionCardSelected" : "OptionCard");
+
+        // Under the tick, as on the Mac: what the licence allows, and a link to it.
+        acceptText.Text = $"I accept the {card.LicenseName} license";
+        terms.Inlines.Clear();
+        terms.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = (card.NeedsAcceptance ? "Non-commercial use only." : "Free for any use, as long as its notices are kept.") + " " });
+        terms.Inlines.Add(InlineLink("Read the license", card.LicenseUrl));
+        Update();
     }
 
     public void Update()
     {
-        var phase = setup.Current;
-        bool isDownloading = phase is ModelSetup.Phase.Downloading;
-        accept.IsEnabled = !isDownloading;
-        download.IsEnabled = accept.IsChecked == true && !isDownloading;
-        // The button stays in place while downloading, so the bar keeps its layout.
-        download.Content = phase switch
+        // A model chosen in Settings while this page is up becomes the selection here too.
+        if (settings.Reader != followed)
         {
-            ModelSetup.Phase.Downloading => "Downloading…",
-            ModelSetup.Phase.Failed => "Try Again",
-            ModelSetup.Phase.NeedsDownload { Damaged: true } => "Download Again",
-            _ => "Download",
+            followed = settings.Reader;
+            if (selected != followed) options[followed].Radio.IsChecked = true;  // its Checked handler shows it
+        }
+
+        bool anyReady = setups.Values.Any(s => s.Current is ModelSetup.Phase.Ready);
+        title.Text = anyReady ? "Set Up a Reading Model" : "Welcome to Barg";
+        foreach (var option in options.Values)
+            option.Installed.Visibility = option.Setup.Current is ModelSetup.Phase.Ready ? Visibility.Visible : Visibility.Collapsed;
+
+        var setup = setups[selected];
+        var active = setups.Values.FirstOrDefault(s => s.Current is ModelSetup.Phase.Downloading) ?? setup;
+        var phase = active.Current;
+        bool isDownloading = phase is ModelSetup.Phase.Downloading;
+        foreach (var option in options.Values) option.Radio.IsEnabled = !isDownloading;
+        accept.IsEnabled = !isDownloading;
+        bool ready = setup.Current is ModelSetup.Phase.Ready;
+        // Every download waits for the tick. A retry after a failure on this page keeps it.
+        download.IsEnabled = !isDownloading && setup.Current is not ModelSetup.Phase.Checking
+                             && (ready || accept.IsChecked == true);
+        string name = ShortName(selected);
+        // The button stays in place while downloading, so the bar keeps its layout.
+        string size = Ui.Bytes(setup.Card.DownloadSize);
+        download.Content = isDownloading ? $"Downloading {ShortName(active.Card.Model)}…" : setup.Current switch
+        {
+            ModelSetup.Phase.Ready => $"Use {name}",
+            ModelSetup.Phase.Failed or ModelSetup.Phase.NeedsDownload { Damaged: true } => $"Download {name} Again ({size})",
+            _ => $"Download {name} ({size})",
         };
 
+        // The bar's left side: progress or a problem, and the selected model's licence.
+        bool problem = phase is ModelSetup.Phase.Failed or ModelSetup.Phase.NeedsDownload { Damaged: true };
         downloading.Visibility = isDownloading ? Visibility.Visible : Visibility.Collapsed;
-        message.Visibility = isDownloading ? Visibility.Collapsed : Visibility.Visible;
+        message.Visibility = problem && !isDownloading ? Visibility.Visible : Visibility.Collapsed;
+        accept.Visibility = terms.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;  // a model on this PC isn't downloaded
         switch (phase)
         {
             case ModelSetup.Phase.Downloading { Fraction: var fraction }:
-                long total = ModelStore.DownloadSize;
+                long total = active.Card.DownloadSize;
                 progress.Value = fraction;
                 progressText.Text = $"{Ui.Bytes((long)(fraction * total))} of {Ui.Bytes(total)}";
                 break;
@@ -268,9 +438,6 @@ sealed partial class SetupView : Grid
                 break;
             case ModelSetup.Phase.Failed { Message: var error }:
                 Status("", "CriticalIcon", error, "BodyTextBlockStyle");
-                break;
-            default:
-                Status("", "SecondaryIcon", $"Downloads {Ui.Bytes(ModelStore.DownloadSize)} once.", "SecondaryBody");
                 break;
         }
     }

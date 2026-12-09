@@ -29,7 +29,7 @@ enum SpellingCheck {
     static let bookConfidence = 0.95
 
     /// Corrects `pages` in place, re-rendering only pages that have suspect words, a few pages at once.
-    static func run(pages: inout [OCRPage], pdf: PDFSource, dpi: Double, reader: LineReader, pagesInFlight: Int,
+    static func run(pages: inout [OCRPage], pdf: PDFSource, dpi: Double, reader: any LineScoring, pagesInFlight: Int,
                     progress: (Int) -> Void) async throws -> [Correction] {
         let lexicon = lexicon(for: bookWords(pages))
 
@@ -43,7 +43,7 @@ enum SpellingCheck {
                 let page = snapshot[index]
                 let suspects = page.lines.enumerated().map { li, line -> (Int, [Range<Int>]) in
                     let text = Array(line.text.unicodeScalars)
-                    return (li, words(in: text).filter { $0.count >= minimumLength && !lexicon.isKnown(Array(text[$0])) })
+                    return (li, words(in: text).filter { $0.count >= minimumLength && !insideMarks(text, $0) && !lexicon.isKnown(Array(text[$0])) })
                 }.filter { !$0.1.isEmpty }
                 // Rendering stays on this task; only pages with suspects are rendered at all.
                 let image = suspects.isEmpty ? nil : pdf.render(page: index, dpi: dpi)
@@ -67,11 +67,11 @@ enum SpellingCheck {
     }
 
     private static func correct(_ page: inout OCRPage, index: Int, suspects: [(Int, [Range<Int>])], image: PageImage,
-                                reader: LineReader, lexicon: Lexicon) throws -> [Correction] {
+                                reader: any LineScoring, lexicon: Lexicon) throws -> [Correction] {
         var corrections: [Correction] = []
         for (li, ranges) in suspects {
             try Task.checkCancellation()
-            let frames = try reader.frames(LineCrop(page: image, box: page.lines[li].box))
+            let frames = try reader.frames(image, box: page.lines[li].box)
             var text = Array(page.lines[li].text.unicodeScalars)
             var base = reader.score(frames, text: text)
             // Right to left in the string keeps the earlier ranges valid.
@@ -96,16 +96,30 @@ enum SpellingCheck {
         return corrections
     }
 
+    /// Vowel marks, shadda, hamza above and below: part of a word.
+    static let marks: Set<Unicode.Scalar> = Set((0x64B...0x652).map { Unicode.Scalar($0)! } + ["\u{0654}", "\u{0655}", "\u{0670}"])
+
+    /// A fragment of a word with a vowel mark inside it («بن» of «بنّایی»): not a word on its own, so
+    /// not a spelling suspect. A mark at the end of a word («مثلاً») doesn't count.
+    static func insideMarks(_ text: [Unicode.Scalar], _ word: Range<Int>) -> Bool {
+        var end = word.upperBound
+        while end < text.count && marks.contains(text[end]) { end += 1 }
+        if end > word.upperBound && end < text.count && letters.contains(text[end]) { return true }
+        return word.lowerBound > 0 && marks.contains(text[word.lowerBound - 1])
+    }
+
     static let junkConfidence = 0.85  // stamps, seals, handwriting: read with low confidence ...
     static let junkKnownShare = 0.5   // ... and mostly not words
 
     /// The words of confidently read lines, counted: the book's own vocabulary.
-    static func bookWords(_ pages: [OCRPage]) -> [String: Int] {
+    static func bookWords(_ pages: [OCRPage], withoutMarks: Bool = false) -> [String: Int] {
         var counts: [String: Int] = [:]
         for page in pages {
             for line in page.lines where line.confidence >= bookConfidence {
                 let text = Array(line.text.unicodeScalars)
-                for range in words(in: text) { counts[String(scalars: text[range]), default: 0] += 1 }
+                for range in words(in: text) {
+                    counts[String(scalars: text[range].filter { !withoutMarks || !marks.contains($0) }), default: 0] += 1
+                }
             }
         }
         return counts
@@ -118,7 +132,7 @@ enum SpellingCheck {
     /// Removes lines that are stamps, library seals or handwriting rather than printed text: low
     /// OCR confidence and mostly unknown words. Returns how many.
     static func dropJunk(_ pages: inout [OCRPage]) -> Int {
-        let lexicon = lexicon(for: bookWords(pages))
+        let lexicon = lexicon(for: bookWords(pages, withoutMarks: true))
         var dropped = 0
         for p in pages.indices {
             pages[p].lines.removeAll { line in
@@ -201,15 +215,17 @@ struct Lexicon: Sendable {
     let words = Lexicon.wordList
     let book: Set<String>
 
-    func zipf(_ word: [Unicode.Scalar]) -> Double {
-        max(words[String(scalars: word)] ?? 0, words[String(scalars: word.filter { $0 != SpellingCheck.zwnj })] ?? 0)
+    func zipf(_ marked: [Unicode.Scalar]) -> Double {
+        let word = marked.filter { !SpellingCheck.marks.contains($0) }  // word lists are written without vowel marks
+        return max(words[String(scalars: word)] ?? 0, words[String(scalars: word.filter { $0 != SpellingCheck.zwnj })] ?? 0)
     }
 
     private func isCommon(_ word: [Unicode.Scalar], _ zipf: Double) -> Bool {
         self.zipf(word) >= zipf || book.contains(String(scalars: word))
     }
 
-    func isKnown(_ word: [Unicode.Scalar]) -> Bool {
+    func isKnown(_ marked: [Unicode.Scalar]) -> Bool {
+        let word = marked.filter { !SpellingCheck.marks.contains($0) }
         if book.contains(String(scalars: word)) || zipf(word) > 0 { return true }
         let bare = word.filter { $0 != SpellingCheck.zwnj }
         // Two words printed without a space, as older typesetting often does: «وانتقام», «راکشت», «ازسه».

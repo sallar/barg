@@ -50,7 +50,18 @@ def reread_latin(ocr: dict, pdf_path: Path) -> int:
                 path = Path(tmp) / f"{pi}-{li}.png"
                 crop.save(path)
                 paths.append(((pi, li), path))
-        out = subprocess.run([str(HELPER), *(str(p) for _, p in paths)], capture_output=True, text=True, check=True)
+        # Vision has been seen to hang without using any CPU, and then to work when run again:
+        # give up after a while and try once more, then keep the OCR's reading
+        for attempt in (1, 2):
+            try:
+                out = subprocess.run([str(HELPER), *(str(p) for _, p in paths)], capture_output=True, text=True,
+                                     check=True, timeout=60 + 2 * len(paths))
+                break
+            except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as e:
+                print(f"  Latin lines: Vision helper failed ({type(e).__name__})"
+                      + ("; trying again" if attempt == 1 else "; keeping the OCR reading"), file=sys.stderr)
+        else:
+            return 0
         texts = [json.loads(line) for line in out.stdout.splitlines()]
     changed = 0
     for ((pi, li), _), text in zip(paths, texts):

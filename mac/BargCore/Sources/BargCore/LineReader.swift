@@ -51,19 +51,21 @@ struct LineCrop {
     }
 }
 
+/// A line reader as the spelling check uses it: a line's log-probabilities, and how likely they
+/// make a given text.
+protocol LineScoring: Sendable {
+    func frames(_ page: PageImage, box: Box) throws -> ReaderFrames
+    func score(_ lp: ReaderFrames, text: [Unicode.Scalar]) -> Double
+}
+
 /// The CTC line reader: line image → per-frame log-probabilities over the vocabulary (blank = 0).
-struct LineReader: @unchecked Sendable {  // MLModel predictions are thread-safe; each branch still gets its own instance.
+struct LineReader: LineScoring, @unchecked Sendable {  // MLModel predictions are thread-safe; each branch still gets its own instance.
     let model: MLModel
     let vocabulary: Vocabulary
 
-    /// Log-probabilities, `frames` rows of `classes` values.
-    struct Frames {
-        let frames: Int
-        let classes: Int
-        let values: [Float]
+    typealias Frames = ReaderFrames
 
-        subscript(t: Int, k: Int) -> Float { values[t * classes + k] }
-    }
+    func frames(_ page: PageImage, box: Box) throws -> ReaderFrames { try frames(LineCrop(page: page, box: box)) }
 
     func frames(_ crop: LineCrop) throws -> Frames {
         let padded = (crop.width + 7) / 8 * 8
@@ -104,19 +106,36 @@ struct LineReader: @unchecked Sendable {  // MLModel predictions are thread-safe
             previous = best
         }
         let confidence = probabilities.isEmpty ? 0 : probabilities.reduce(0, +) / Double(probabilities.count)
-        var text = String.UnicodeScalarView()
-        text.append(contentsOf: VisualOrder.flip(symbols))
-        return (String(text), confidence)
+        return (String(scalars: PrintedOrder.asPrinted(symbols)), confidence)
     }
 
     /// log P(text | line image): the CTC forward score of `text` (logical order) on these frames.
     func score(_ lp: Frames, text: [Unicode.Scalar]) -> Double {
         var labels: [Int] = []
-        for s in VisualOrder.flip(text) {
+        for s in Bidi.visualLabel(text) {  // the reader emits characters left to right, as displayed
             guard let id = vocabulary.ids[s] else { return -.infinity }
             labels.append(id)
         }
         return CTC.logProbability(lp, labels: labels)
+    }
+}
+
+/// A reader's left-to-right reading of a line → logical text that displays exactly as printed
+/// (port of `ocr.as_printed`). Bina writes a combining mark after its letter even in left-to-right
+/// order, while the conversion reverses characters one by one, which would move «اً» to «ًا»;
+/// so each letter's marks are put before it first.
+enum PrintedOrder {
+    static func asPrinted(_ visual: [Unicode.Scalar]) -> [Unicode.Scalar] {
+        var clusters: [[Unicode.Scalar]] = []
+        for s in visual {
+            let category = s.properties.generalCategory
+            if (category == .nonspacingMark || category == .enclosingMark) && !clusters.isEmpty {
+                clusters[clusters.count - 1].append(s)
+            } else {
+                clusters.append([s])
+            }
+        }
+        return Bidi.logicalFromVisual(clusters.flatMap { $0.reversed() })
     }
 }
 
@@ -135,7 +154,7 @@ struct Vocabulary: Sendable {
 
 enum CTC {
     /// log P(labels | frames) under CTC with blank 0 (the forward algorithm, in log space).
-    static func logProbability(_ lp: LineReader.Frames, labels: [Int]) -> Double {
+    static func logProbability(_ lp: ReaderFrames, labels: [Int]) -> Double {
         let T = lp.frames
         var ext = [0]
         for l in labels { ext += [l, 0] }

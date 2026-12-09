@@ -60,7 +60,7 @@ sealed class LineCrop
 
 /// The CTC line reader: line image → per-frame log-probabilities over the vocabulary (blank = 0).
 /// ONNX Runtime sessions are safe to run from several threads at once.
-sealed class LineReader(InferenceSession session, Vocabulary vocabulary)
+sealed class LineReader(InferenceSession session, Vocabulary vocabulary) : ISpellingReader
 {
     internal static readonly RunOptions Defaults = new();
     public Vocabulary Vocabulary { get; } = vocabulary;
@@ -85,6 +85,8 @@ sealed class LineReader(InferenceSession session, Vocabulary vocabulary)
         }
     }
 
+    public Frames Read(PageImage page, Box box) => Read(new LineCrop(page, box));
+
     public Frames Read(LineCrop crop)
     {
         // Padded to a multiple of 8, as the Core ML reader needs; `widths` tells the model where the line ends.
@@ -102,7 +104,7 @@ sealed class LineReader(InferenceSession session, Vocabulary vocabulary)
     }
 
     /// Greedy CTC decoding: the best symbol per frame, repeats collapsed, blanks dropped; the
-    /// confidence is the mean probability of the kept frames. Text comes back in logical order.
+    /// confidence is the mean probability of the kept frames. Text comes back in logical order, as printed.
     public (string Text, double Confidence) Recognize(LineCrop crop)
     {
         var frames = Read(crop);
@@ -120,14 +122,17 @@ sealed class LineReader(InferenceSession session, Vocabulary vocabulary)
             previous = best;
         }
         double confidence = symbols.Count == 0 ? 0 : probabilitySum / symbols.Count;
-        return (Scalars.String(VisualOrder.Flip([.. symbols])), confidence);
+        // The prototype keeps the model's own right-to-left step (`Flip`), then goes back to the
+        // left-to-right reading and re-derives the order that displays exactly as printed, so a
+        // number range keeps its printed order. Composed literally, as the prototype does.
+        return (Scalars.String(Bidi.AsPrinted(VisualOrder.Flip(VisualOrder.Flip([.. symbols])))), confidence);
     }
 
     /// log P(text | line image): the CTC forward score of `text` (logical order) on these frames.
     public double Score(Frames frames, int[] text)
     {
         var labels = new List<int>();
-        foreach (var s in VisualOrder.Flip(text))
+        foreach (var s in Bidi.VisualLabel(text))  // the reader emits characters left to right, as displayed
         {
             if (!Vocabulary.Ids.TryGetValue(s, out int id)) return double.NegativeInfinity;
             labels.Add(id);

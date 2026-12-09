@@ -21,7 +21,7 @@ sealed class MainWindow : Window
 {
     enum Screen { Checking, Setup, Idle, Running, Finished, Failed }
 
-    readonly ModelSetup setup;
+    readonly IReadOnlyDictionary<ReadingModel, ModelSetup> setups;
     readonly Conversion conversion;
     readonly AppSettings settings;
     readonly nint handle;
@@ -39,9 +39,12 @@ sealed class MainWindow : Window
     string? waitingPdf;  // opened before the model was checked
     bool wasRunning;
 
-    public MainWindow(ModelSetup setup, Conversion conversion, AppSettings settings, string? pdf)
+    /// The reading model chosen in Settings.
+    ModelSetup setup => setups[settings.Reader];
+
+    public MainWindow(IReadOnlyDictionary<ReadingModel, ModelSetup> setups, Conversion conversion, AppSettings settings, string? pdf)
     {
-        this.setup = setup;
+        this.setups = setups;
         this.conversion = conversion;
         this.settings = settings;
         waitingPdf = pdf;
@@ -57,7 +60,11 @@ sealed class MainWindow : Window
         };
         ToolTipService.SetToolTip(settingsButton, "Settings");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(settingsButton, "Settings");
-        settingsButton.Click += async (_, _) => await new SettingsDialog(Content.XamlRoot, settings, setup, conversion).ShowAsync();
+        settingsButton.Click += async (_, _) =>
+        {
+            await new SettingsDialog(Content.XamlRoot, settings, setups, conversion).ShowAsync();
+            Update();  // the reading model may have changed
+        };
         var titleBar = new TitleBar
         {
             Title = "Barg",
@@ -88,11 +95,15 @@ sealed class MainWindow : Window
         var open = new KeyboardAccelerator { Modifiers = VirtualKeyModifiers.Control, Key = VirtualKey.O };
         open.Invoked += (_, e) => { e.Handled = true; ChoosePdf(); };
         root.KeyboardAccelerators.Add(open);
-        root.Loaded += async (_, _) => await setup.Check();
+        root.Loaded += async (_, _) =>
+        {
+            await setup.Check();  // the chosen model first: the window waits for it
+            foreach (var other in setups.Values.Where(s => s != setup)) await other.Check();
+        };
         Content = root;
 
         Size(720, 640, minimumWidth: 600, minimumHeight: 480);  // tall enough for the whole setup page
-        setup.Changed += Update;
+        foreach (var s in setups.Values) s.Changed += Update;
         conversion.Changed += Update;
         Closed += (_, _) => conversion.Dispose();
         Update();
@@ -122,7 +133,7 @@ sealed class MainWindow : Window
                 ShowConversion();
                 break;
             default:
-                Show(Screen.Setup, () => setupView = new SetupView(setup));
+                Show(Screen.Setup, () => setupView = new SetupView(setups, settings, Update));
                 setupView!.Update();
                 break;
         }
@@ -167,7 +178,7 @@ sealed class MainWindow : Window
 
     void Show(Screen screen, Func<UIElement> make)
     {
-        if (shown == screen) return;
+        if (shown == screen) return;  // the setup page follows a change of model itself
         shown = screen;
         content.Content = make();
     }
@@ -187,7 +198,7 @@ sealed class MainWindow : Window
             waitingPdf = pdf;
             return;
         }
-        conversion.Convert(pdf, models, settings.CheckSpelling, settings.FastReader);
+        conversion.Convert(pdf, models, settings.CheckSpelling, settings.FastReader && models.Model == ReadingModel.Bina);
     }
 
     // MARK: Drag and drop

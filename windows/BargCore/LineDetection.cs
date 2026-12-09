@@ -123,6 +123,9 @@ readonly struct MinimumAreaRectangle
     public double CenterY { get; }
     public double Length { get; }
     public double Thickness { get; }
+    /// Unit vector along `Length`.
+    public double AxisX { get; }
+    public double AxisY { get; }
 
     public MinimumAreaRectangle(List<(int X, int Y)> points)
     {
@@ -155,7 +158,17 @@ readonly struct MinimumAreaRectangle
             double alongEdge = maxU - minU, acrossEdge = maxV - minV;
             // The edge direction closer to horizontal gives the line's length.
             (Length, Thickness) = Math.Abs(ux) >= Math.Abs(uy) ? (alongEdge, acrossEdge) : (acrossEdge, alongEdge);
+            (AxisX, AxisY) = Math.Abs(ux) >= Math.Abs(uy) ? (ux, uy) : (-uy, ux);
         }
+    }
+
+    /// The corners of a rectangle with this centre and direction, `length` along the axis and
+    /// `thickness` across it (OpenCV's `boxPoints`, in another order).
+    public (double X, double Y)[] Corners(double length, double thickness)
+    {
+        double lx = AxisX * length / 2, ly = AxisY * length / 2, tx = -AxisY * thickness / 2, ty = AxisX * thickness / 2;
+        return [(CenterX - lx - tx, CenterY - ly - ty), (CenterX + lx - tx, CenterY + ly - ty),
+                (CenterX + lx + tx, CenterY + ly + ty), (CenterX - lx + tx, CenterY - ly + ty)];
     }
 
     /// Andrew's monotone chain; collinear points are dropped.

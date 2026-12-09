@@ -8,18 +8,21 @@ using Run = Microsoft.UI.Xaml.Documents.Run;
 
 namespace Barg;
 
-/// The spelling check, the reader, the downloaded model, and credits (the Mac app's Settings and Licenses).
+/// The spelling check, the reading model and its files, and credits (the Mac app's Settings and Licenses).
 sealed partial class SettingsDialog : ContentDialog
 {
-    readonly ModelSetup setup;
+    readonly IReadOnlyDictionary<ReadingModel, ModelSetup> setups;
     readonly Conversion conversion;
-    readonly TextBlock status = new() { Style = Styles.Get("SecondaryBody") };
-    readonly StackPanel modelActions;
+    readonly AppSettings settings;
+    readonly RadioButtons picker = new();  // the section header names it
+    readonly ToggleSwitch fastReader;
+    readonly Dictionary<ReadingModel, (TextBlock Status, StackPanel Actions, Button Download)> cards = [];
 
-    public SettingsDialog(XamlRoot root, AppSettings settings, ModelSetup setup, Conversion conversion)
+    public SettingsDialog(XamlRoot root, AppSettings settings, IReadOnlyDictionary<ReadingModel, ModelSetup> setups, Conversion conversion)
     {
-        this.setup = setup;
+        this.setups = setups;
         this.conversion = conversion;
+        this.settings = settings;
         XamlRoot = root;
         Title = "Settings";
         CloseButtonText = "Done";
@@ -27,11 +30,82 @@ sealed partial class SettingsDialog : ContentDialog
 
         var spelling = Toggle("Check spelling",
                               "Words that aren’t in a Persian word list are compared with known words one letter away. A fix is kept only if the page image supports it almost as well, so names and old spellings stay as printed.",
-                              settings.CheckSpelling, on => { settings.CheckSpelling = on; settings.Save(); });
+                              settings.CheckSpelling, on => { settings.CheckSpelling = on; settings.Save(); }, out _);
         var reader = Toggle("Faster reader",
-                            "Reads lines with the smaller 8-bit model. It can be quicker on some PCs, but makes a few more mistakes.",
-                            settings.FastReader, on => { settings.FastReader = on; settings.Save(); });
+                            "Bina only: reads lines with the smaller 8-bit model. It can be quicker on some PCs, but makes a few more mistakes.",
+                            settings.FastReader, on => { settings.FastReader = on; settings.Save(); }, out fastReader);
 
+        // One choice per model; a model that isn't on this PC yet is downloaded from the setup page, after its licence.
+        foreach (var model in Enum.GetValues<ReadingModel>())
+        {
+            var card = ModelStore.CardFor(model);
+            picker.Items.Add(new RadioButton
+            {
+                Content = new StackPanel
+                {
+                    Spacing = 2,
+                    Children =
+                    {
+                        Ui.Text(SetupView.DisplayName(card)),
+                        Ui.Text(model == ReadingModel.Bina
+                            ? $"By {card.Author}, {card.LicenseName}: non-commercial use only."
+                            : $"By {card.Author}, {card.LicenseName}: any use. Its own line detector and reader; no Bina files needed.", "SecondaryCaption"),
+                    },
+                },
+                Tag = model,
+            });
+        }
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(picker, "Reading model");
+        picker.SelectedIndex = (int)settings.Reader;
+        picker.SelectionChanged += (_, _) =>
+        {
+            if (picker.SelectedItem is RadioButton { Tag: ReadingModel model } && model != settings.Reader)
+            {
+                settings.Reader = model;
+                settings.Save();
+                Update();
+            }
+        };
+
+        var models = new StackPanel { Spacing = 8 };
+        foreach (var model in Enum.GetValues<ReadingModel>()) models.Children.Add(ModelCard(setups[model]));
+
+        Content = new ScrollViewer
+        {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = new StackPanel
+            {
+                Spacing = 8,
+                Width = 460,
+                Children =
+                {
+                    spelling,
+                    Header("Reading Model"),
+                    new Border { Style = Styles.Get("Card"), Child = picker },
+                    reader,
+                    models,
+                    Header("About"),
+                    About(),
+                },
+            },
+        };
+
+        foreach (var setup in setups.Values) setup.Changed += Update;
+        conversion.Changed += Update;
+        Closed += (_, _) =>
+        {
+            foreach (var setup in setups.Values) setup.Changed -= Update;
+            conversion.Changed -= Update;
+        };
+        Update();
+    }
+
+    /// A model's files: status, and Check, Show and Delete once installed. One that isn't on this PC
+    /// has Download, which chooses it and goes to the setup page, where its licence is.
+    Border ModelCard(ModelSetup setup)
+    {
+        var card = setup.Card;
+        var status = new TextBlock { Style = Styles.Get("SecondaryBody") };
         var check = new Button { Content = "Check Files" };
         check.Click += async (_, _) => await setup.Check();
         var show = new Button { Content = "Show in Explorer" };
@@ -48,8 +122,8 @@ sealed partial class SettingsDialog : ContentDialog
                     MaxWidth = 280,
                     Children =
                     {
-                        Ui.Text("Delete the reading model?", "BodyStrongTextBlockStyle"),
-                        Ui.Text($"Barg will ask before downloading it again ({Ui.Bytes(ModelStore.DownloadSize)}).", "SecondaryBody"),
+                        Ui.Text($"Delete {SetupView.DisplayName(card)}?", "BodyStrongTextBlockStyle"),
+                        Ui.Text($"Barg will ask before downloading it again ({Ui.Bytes(card.DownloadSize)}).", "SecondaryBody"),
                         confirm,
                     },
                 },
@@ -62,70 +136,56 @@ sealed partial class SettingsDialog : ContentDialog
             setup.Remove();
             Hide();
         };
-        modelActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { check, show, delete } };
-        var model = new Border
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { check, show, delete } };
+        var download = new Button { Content = $"Download ({Ui.Bytes(card.DownloadSize)})…" };
+        download.Click += (_, _) =>
+        {
+            picker.SelectedIndex = (int)card.Model;  // its handler saves the choice
+            Hide();  // the main window then shows the setup page with this model selected
+        };
+        cards[card.Model] = (status, actions, download);
+        return new Border
         {
             Style = Styles.Get("Card"),
-            Child = new StackPanel
-            {
-                Spacing = 8,
-                Children = { Ui.Text(ModelStore.Name), status, modelActions },
-            },
+            Child = new StackPanel { Spacing = 8, Children = { Ui.Text(SetupView.DisplayName(card)), status, actions, download } },
         };
-
-        Content = new ScrollViewer
-        {
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Content = new StackPanel
-            {
-                Spacing = 8,
-                Width = 460,
-                Children =
-                {
-                    spelling,
-                    reader,
-                    Header("Reading Model"),
-                    model,
-                    Header("About"),
-                    About(),
-                },
-            },
-        };
-
-        setup.Changed += Update;
-        conversion.Changed += Update;
-        Closed += (_, _) =>
-        {
-            setup.Changed -= Update;
-            conversion.Changed -= Update;
-        };
-        Update();
     }
 
     void Update()
     {
-        status.Text = setup.Current switch
+        foreach (var (model, (status, actions, download)) in cards)
         {
-            ModelSetup.Phase.Checking => "Checking…",
-            ModelSetup.Phase.Ready => "Installed and verified",
-            ModelSetup.Phase.Downloading => "Downloading…",
-            ModelSetup.Phase.NeedsDownload { Damaged: true } => "Damaged",
-            ModelSetup.Phase.NeedsDownload => "Not installed",
-            _ => "Error",
-        };
-        bool enabled = setup.Models is not null && !conversion.IsRunning;
-        foreach (var button in modelActions.Children.OfType<Button>()) button.IsEnabled = enabled;
+            var setup = setups[model];
+            status.Text = setup.Current switch
+            {
+                ModelSetup.Phase.Checking => "Checking…",
+                ModelSetup.Phase.Ready => "Installed and verified",
+                ModelSetup.Phase.Downloading => "Downloading…",
+                ModelSetup.Phase.NeedsDownload { Damaged: true } => "Damaged",
+                ModelSetup.Phase.NeedsDownload => "Not on this PC",
+                _ => "Error",
+            };
+            bool enabled = setup.Models is not null && !conversion.IsRunning;
+            foreach (var button in actions.Children.OfType<Button>()) button.IsEnabled = enabled;
+            bool missing = setup.Current is ModelSetup.Phase.NeedsDownload or ModelSetup.Phase.Failed;
+            actions.Visibility = missing ? Visibility.Collapsed : Visibility.Visible;
+            download.Visibility = missing ? Visibility.Visible : Visibility.Collapsed;
+            download.IsEnabled = !conversion.IsRunning;
+        }
+        picker.IsEnabled = !conversion.IsRunning;  // the running conversion keeps its model
+        fastReader.IsEnabled = settings.Reader == ReadingModel.Bina;
     }
 
     static TextBlock Header(string text) =>
         new() { Text = text, Style = Styles.Get("BodyStrongTextBlockStyle"), Margin = new Thickness(0, 16, 0, 4) };
 
     /// A setting card: title and description, with its switch on the trailing edge.
-    static Border Toggle(string title, string description, bool isOn, Action<bool> changed)
+    static Border Toggle(string title, string description, bool isOn, Action<bool> changed, out ToggleSwitch toggle)
     {
-        var toggle = new ToggleSwitch { IsOn = isOn, OnContent = "", OffContent = "", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
+        toggle = new ToggleSwitch { IsOn = isOn, OnContent = "", OffContent = "", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(toggle, title);
-        toggle.Toggled += (_, _) => changed(toggle.IsOn);
+        var control = toggle;
+        control.Toggled += (_, _) => changed(control.IsOn);
         Grid.SetColumn(toggle, 1);
         return new Border
         {
@@ -137,7 +197,7 @@ sealed partial class SettingsDialog : ContentDialog
                 Children =
                 {
                     new StackPanel { Spacing = 2, Children = { Ui.Text(title), Ui.Text(description, "SecondaryCaption") } },
-                    toggle,
+                    control,
                 },
             },
         };
@@ -159,11 +219,17 @@ sealed partial class SettingsDialog : ContentDialog
             credits.Children.Add(new StackPanel { Spacing = 2, Children = { Ui.Text(title, "BodyStrongTextBlockStyle"), body } });
         }
         Entry($"Barg {version}", ("© 2026 Sallar Kaboli. Free and open source under the ", null), ("MIT License", "https://opensource.org/license/mit"), (".", null));
-        Entry(ModelStore.Name,
-              ("OCR model by ", null), ("Reza2kn", $"https://huggingface.co/{ModelStore.Repository}"), (", licensed ", null),
-              ("CC BY-NC 4.0", ModelStore.LicenseUrl.ToString()),
+        Entry(ModelStore.Bina.Name,
+              ("OCR model by ", null), ("Reza2kn", ModelStore.Bina.AuthorUrl.ToString()), (", licensed ", null),
+              ("CC BY-NC 4.0", ModelStore.Bina.LicenseUrl.ToString()),
               (": non-commercial use only. Not included with Barg; downloaded from its author’s repository after you accept the license. The model’s metadata names ", null),
               ("OCRia-nano-1", "https://huggingface.co/llamaindex/OCRia-nano-1"), (" as its base, whose license may also apply.", null));
+        Entry(ModelStore.Ketab.Name,
+              ("OCR model and code by ", null), ("iw4p", "https://github.com/iw4p/ketab-ocr"), (", © 2026 iw4p, licensed ", null),
+              ("Apache-2.0", ModelStore.Ketab.LicenseUrl.ToString()),
+              (". The model is not included with Barg; it is downloaded from its ", null), ("author’s repository", ModelStore.Ketab.AuthorUrl.ToString()),
+              (" when you choose it. Its line detector is ", null), ("PaddleOCR", "https://github.com/PaddlePaddle/PaddleOCR"),
+              (" PP-OCRv5 mobile (Apache-2.0), exported to ONNX by iw4p. Barg’s right-to-left ordering, used with both models, is a C# port of Ketab OCR’s bidi.py, and its Ketab line preparation adapts Ketab OCR’s own, both under Apache-2.0; the license text is in Barg’s Licenses folder.", null));
         Entry("wordfreq Persian word list",
               ("Word frequencies from ", null), ("wordfreq", "https://github.com/rspeer/wordfreq"), (" by Robyn Speer, licensed ", null),
               ("CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/"),

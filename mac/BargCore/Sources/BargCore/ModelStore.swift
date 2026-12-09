@@ -2,30 +2,35 @@ import CoreML
 import CryptoKit
 import Foundation
 
-/// The OCR model's files on disk, verified and compiled for Core ML.
-public struct InstalledModels: Sendable {
-    let directory: URL
+/// The two reading models Barg can use. Bina is the default; Ketab OCR is optional.
+public enum ReadingModel: String, CaseIterable, Sendable, Identifiable {
+    case bina, ketab
 
-    var vocabulary: URL { directory.appending(path: "vocab.json") }
-    var reader: URL { directory.appending(path: "compiled/reader.fp16.mlmodelc") }
+    public var id: String { rawValue }
 
-    func detector(_ detector: Detector) -> URL {
-        directory.appending(path: detector == .main ? "compiled/det_main.fp16.mlmodelc" : "compiled/det_print.fp16.mlmodelc")
+    public var descriptor: ModelDescriptor {
+        switch self {
+        case .bina: .bina
+        case .ketab: .ketab
+        }
     }
 }
 
-/// Downloads Bina 0.4 Microscopy (Core ML) from its author's Hugging Face repository, pinned to one
-/// commit, and checks every file against its SHA-256. Weights are never bundled with the app: the
-/// model is CC BY-NC 4.0, and the user accepts that licence before calling `install`.
-/// Only Core ML packages and the vocabulary are fetched: no Python code, no pickles.
-public struct ModelStore: Sendable {
-    public static let name = "Bina 0.4 Microscopy (Core ML)"
-    public static let author = "Reza2kn"
-    public static let repository = "Reza2kn/Bina-0.4-Microscopy-CoreML"
-    public static let revision = "8ec2dce662531a496521c9a200517a951732ac20"
-    public static let licenseName = "CC BY-NC 4.0"
-    public static let licenseURL = URL(string: "https://creativecommons.org/licenses/by-nc/4.0/")!
-    public static let modelURL = URL(string: "https://huggingface.co/\(repository)/tree/\(revision)")!
+/// What a reading model is, who made it, its licence, and its files with their SHA-256.
+public struct ModelDescriptor: Sendable {
+    public let name: String
+    public let author: String
+    public let licenseName: String
+    public let licenseURL: URL
+    /// Where people can read about the model.
+    public let pageURL: URL
+    /// Files are downloaded from `downloadBase/<path>`, a pinned commit of the author's repository.
+    public let downloadBase: URL
+    /// Under the store's root; the first path component is the model's own folder.
+    let folder: String
+    let files: [File]
+    /// Core ML packages among the files, compiled after installing.
+    let packages: [String]
 
     struct File {
         let path: String
@@ -33,22 +38,74 @@ public struct ModelStore: Sendable {
         let sha256: String
     }
 
-    static let files: [File] = [
-        File(path: "vocab.json", size: 20007, sha256: "d4330d46b65dca6f328fa6191bf02240c819ad83d9216bd9c78c13de895048dc"),
-        File(path: "det_main.fp16.mlpackage/Manifest.json", size: 617, sha256: "5c2e510f4ae03586d64b393f8f7d3e18ead30247b8cb608d5bba1e4a0c32184f"),
-        File(path: "det_main.fp16.mlpackage/Data/com.apple.CoreML/model.mlmodel", size: 70636, sha256: "51ac7078ad1cc2fff9fa8276d9e355e9254aa60f01bbf1633a9b4cf56cd4ce57"),
-        File(path: "det_main.fp16.mlpackage/Data/com.apple.CoreML/weights/weight.bin", size: 1417216, sha256: "a124b7c6d288fd981841ca54d7fb71614bf669b5450fa68d8f3f0dff76fb800c"),
-        File(path: "det_print.fp16.mlpackage/Manifest.json", size: 617, sha256: "df17ab5d9b5275e790672bbd29f357d99e826b766639a7826545ed9dec07d885"),
-        File(path: "det_print.fp16.mlpackage/Data/com.apple.CoreML/model.mlmodel", size: 70636, sha256: "01693b389aa2e277689e066170bad4fe38952d11b5db252c24338346837521e9"),
-        File(path: "det_print.fp16.mlpackage/Data/com.apple.CoreML/weights/weight.bin", size: 1417216, sha256: "d1f08a9fbcc4ae62ad5b80ed0b6881b956f2cf1c4a19c3e41cc0a7535cc108f2"),
-        File(path: "reader.fp16.mlpackage/Manifest.json", size: 617, sha256: "4848650f29e5fc686d47d746c902eaf2f04322e94294ce3701d15522eac19a21"),
-        File(path: "reader.fp16.mlpackage/Data/com.apple.CoreML/model.mlmodel", size: 184853, sha256: "3c8faaffb14bcb8c64d8e93e66be571b9342d3709f8ac151461dbb6a219a9d71"),
-        File(path: "reader.fp16.mlpackage/Data/com.apple.CoreML/weights/weight.bin", size: 16283506, sha256: "695cb55e4d7b8aaf798627ee30b3b9645bb320217efd5099d0378ad17bdd935c"),
-    ]
-    static let packages = ["det_main.fp16", "det_print.fp16", "reader.fp16"]
+    public var downloadSize: Int { files.reduce(0) { $0 + $1.size } }
+    public var isNonCommercial: Bool { licenseName.contains("NC") }
 
-    public static var downloadSize: Int { files.reduce(0) { $0 + $1.size } }
+    /// Bina 0.4 Microscopy, Core ML packages by its author, pinned to one commit.
+    static let bina = ModelDescriptor(
+        name: "Bina 0.4 Microscopy (Core ML)", author: "Reza2kn", licenseName: "CC BY-NC 4.0",
+        licenseURL: URL(string: "https://creativecommons.org/licenses/by-nc/4.0/")!,
+        pageURL: URL(string: "https://huggingface.co/Reza2kn/Bina-0.4-Microscopy-CoreML/tree/8ec2dce662531a496521c9a200517a951732ac20")!,
+        downloadBase: URL(string: "https://huggingface.co/Reza2kn/Bina-0.4-Microscopy-CoreML/resolve/8ec2dce662531a496521c9a200517a951732ac20")!,
+        folder: "Bina-0.4-Microscopy-CoreML/8ec2dce",
+        files: [
+            File(path: "vocab.json", size: 20007, sha256: "d4330d46b65dca6f328fa6191bf02240c819ad83d9216bd9c78c13de895048dc"),
+            File(path: "det_main.fp16.mlpackage/Manifest.json", size: 617, sha256: "5c2e510f4ae03586d64b393f8f7d3e18ead30247b8cb608d5bba1e4a0c32184f"),
+            File(path: "det_main.fp16.mlpackage/Data/com.apple.CoreML/model.mlmodel", size: 70636, sha256: "51ac7078ad1cc2fff9fa8276d9e355e9254aa60f01bbf1633a9b4cf56cd4ce57"),
+            File(path: "det_main.fp16.mlpackage/Data/com.apple.CoreML/weights/weight.bin", size: 1417216, sha256: "a124b7c6d288fd981841ca54d7fb71614bf669b5450fa68d8f3f0dff76fb800c"),
+            File(path: "det_print.fp16.mlpackage/Manifest.json", size: 617, sha256: "df17ab5d9b5275e790672bbd29f357d99e826b766639a7826545ed9dec07d885"),
+            File(path: "det_print.fp16.mlpackage/Data/com.apple.CoreML/model.mlmodel", size: 70636, sha256: "01693b389aa2e277689e066170bad4fe38952d11b5db252c24338346837521e9"),
+            File(path: "det_print.fp16.mlpackage/Data/com.apple.CoreML/weights/weight.bin", size: 1417216, sha256: "d1f08a9fbcc4ae62ad5b80ed0b6881b956f2cf1c4a19c3e41cc0a7535cc108f2"),
+            File(path: "reader.fp16.mlpackage/Manifest.json", size: 617, sha256: "4848650f29e5fc686d47d746c902eaf2f04322e94294ce3701d15522eac19a21"),
+            File(path: "reader.fp16.mlpackage/Data/com.apple.CoreML/model.mlmodel", size: 184853, sha256: "3c8faaffb14bcb8c64d8e93e66be571b9342d3709f8ac151461dbb6a219a9d71"),
+            File(path: "reader.fp16.mlpackage/Data/com.apple.CoreML/weights/weight.bin", size: 16283506, sha256: "695cb55e4d7b8aaf798627ee30b3b9645bb320217efd5099d0378ad17bdd935c"),
+        ],
+        packages: ["det_main.fp16", "det_print.fp16", "reader.fp16"])
 
+    /// Ketab OCR's own Core ML files, by its author: the v9 line reader, its alphabet, and the line
+    /// detector (PaddleOCR PP-OCRv5 mobile), pinned to one commit. Only these; the repository's other
+    /// Core ML models (layout, couplets, English, tables) aren't used.
+    static let ketab = ModelDescriptor(
+        name: "Ketab OCR v9 (Core ML)", author: "iw4p", licenseName: "Apache 2.0",
+        licenseURL: URL(string: "https://www.apache.org/licenses/LICENSE-2.0")!,
+        pageURL: URL(string: "https://huggingface.co/iw4p/ketab-ocr/tree/c57c0b1cb1638d8e19448095d53aa41e377da4e8/coreml")!,
+        downloadBase: URL(string: "https://huggingface.co/iw4p/ketab-ocr/resolve/c57c0b1cb1638d8e19448095d53aa41e377da4e8")!,
+        folder: "Ketab-OCR-CoreML/c57c0b1",
+        files: [
+            File(path: "coreml/v9_alphabet.json", size: 1006, sha256: "d85a8bb8b82f64275151d32b412e20b9864cb4e0e8f0495add47e975b01f4939"),
+            File(path: "coreml/v9.mlpackage/Manifest.json", size: 617, sha256: "1ffe572c97eae089193c1e1ea3f519cb25b6a4754b70cff52714d0bc004e5722"),
+            File(path: "coreml/v9.mlpackage/Data/com.apple.CoreML/model.mlmodel", size: 64202, sha256: "f4453e27465fde6e7d36f50c4bde08a8d5f6b7c7f13d8116b2200af370661359"),
+            File(path: "coreml/v9.mlpackage/Data/com.apple.CoreML/weights/weight.bin", size: 22532032, sha256: "fe423ef55d5dcdd2d45614beb34ac2afef74ba4a39c6c582b4729c79c297ad23"),
+            File(path: "coreml/book/lines.mlpackage/Manifest.json", size: 617, sha256: "bd28af5c26183a24891f19b24553903d06aab6449b64485611550d4d70750406"),
+            File(path: "coreml/book/lines.mlpackage/Data/com.apple.CoreML/model.mlmodel", size: 124968, sha256: "5fe31ed1921238ee1e1d4c2267d9fb42a11efa0d7b15860db96865e23e9651a0"),
+            File(path: "coreml/book/lines.mlpackage/Data/com.apple.CoreML/weights/weight.bin", size: 4693344, sha256: "f5469fd464978f48472cb2de09350431efa32c4441acba9505ad32ece01378cd"),
+        ],
+        packages: ["coreml/v9", "coreml/book/lines"])
+}
+
+/// A reading model's files on disk, verified and compiled for Core ML.
+public struct InstalledModels: Sendable {
+    public let model: ReadingModel
+    let directory: URL
+
+    // Bina
+    var vocabulary: URL { directory.appending(path: "vocab.json") }
+    var reader: URL { directory.appending(path: "compiled/reader.fp16.mlmodelc") }
+    func detector(_ detector: Detector) -> URL {
+        directory.appending(path: detector == .main ? "compiled/det_main.fp16.mlmodelc" : "compiled/det_print.fp16.mlmodelc")
+    }
+
+    // Ketab
+    var ketabDetector: URL { directory.appending(path: "compiled/coreml/book/lines.mlmodelc") }
+    var ketabReader: URL { directory.appending(path: "compiled/coreml/v9.mlmodelc") }
+    var ketabAlphabet: URL { directory.appending(path: "coreml/v9_alphabet.json") }
+}
+
+/// Installs a reading model into Application Support and checks every file against its SHA-256:
+/// at install and on every launch. Weights are never bundled with the app: each model is downloaded
+/// from its author's repository, pinned to one commit, after the user accepts its licence. Only Core
+/// ML packages and data are fetched: no code, no pickles.
+public struct ModelStore: Sendable {
     public enum Status: Sendable {
         case missing
         case damaged
@@ -68,39 +125,43 @@ public struct ModelStore: Sendable {
     }
 
     /// `~/Library/Application Support/Barg/Models`, shared by the app and the command-line tool.
-    public static let defaultRoot = URL.applicationSupportDirectory.appending(path: "Barg/Models")
+    /// `BARG_MODELS_ROOT` points it elsewhere, to see the first-run screen without moving the models.
+    public static let defaultRoot = ProcessInfo.processInfo.environment["BARG_MODELS_ROOT"].map { URL(fileURLWithPath: $0) }
+        ?? URL.applicationSupportDirectory.appending(path: "Barg/Models")
 
+    public let model: ReadingModel
     public let root: URL
 
-    public init(root: URL = ModelStore.defaultRoot) {
+    public init(model: ReadingModel = .bina, root: URL = ModelStore.defaultRoot) {
+        self.model = model
         self.root = root
     }
 
-    var directory: URL { root.appending(path: "Bina-0.4-Microscopy-CoreML/\(Self.revision.prefix(7))") }
+    public var descriptor: ModelDescriptor { model.descriptor }
+    var directory: URL { root.appending(path: descriptor.folder) }
 
     /// Checks every file against its checksum and compiles the Core ML packages if needed.
     public func status() async throws -> Status {
         let manager = FileManager.default
-        guard Self.files.allSatisfy({ manager.fileExists(atPath: directory.appending(path: $0.path).path) }) else {
+        guard descriptor.files.allSatisfy({ manager.fileExists(atPath: directory.appending(path: $0.path).path) }) else {
             return .missing
         }
-        for file in Self.files where try Self.sha256(of: directory.appending(path: file.path)) != file.sha256 {
+        for file in descriptor.files where try Self.sha256(of: directory.appending(path: file.path)) != file.sha256 {
             return .damaged
         }
         try await compile(in: directory)
-        return .ready(InstalledModels(directory: directory))
+        return .ready(InstalledModels(model: model, directory: directory))
     }
 
     /// Downloads every file into a staging folder, checks it, compiles the packages, then moves the
     /// result into place. `progress` gets the fraction of bytes downloaded.
     public func install(progress: @escaping @Sendable (Double) -> Void) async throws -> InstalledModels {
-        let manager = FileManager.default
+        let base = descriptor.downloadBase
         let staging = root.appending(path: ".download-\(UUID().uuidString)")
-        defer { try? manager.removeItem(at: staging) }
+        defer { try? FileManager.default.removeItem(at: staging) }
         var done = 0
-        for file in Self.files {
-            let url = URL(string: "https://huggingface.co/\(Self.repository)/resolve/\(Self.revision)/\(file.path)")!
-            let (bytes, response) = try await URLSession.shared.bytes(from: url)
+        for file in descriptor.files {
+            let (bytes, response) = try await URLSession.shared.bytes(from: base.appending(path: file.path))
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             guard code == 200 else { throw Failure.http(file.path, code) }
             var data = Data(capacity: file.size)
@@ -111,33 +172,41 @@ public struct ModelStore: Sendable {
                 chunk.append(byte)
                 if chunk.count == 1 << 16 {
                     data.append(contentsOf: chunk); hasher.update(data: chunk); chunk.removeAll(keepingCapacity: true)
-                    progress(Double(done + data.count) / Double(Self.downloadSize))
+                    progress(Double(done + data.count) / Double(descriptor.downloadSize))
                 }
             }
             data.append(contentsOf: chunk); hasher.update(data: chunk)
             guard Self.hex(hasher.finalize()) == file.sha256 else { throw Failure.checksum(file.path) }
-            let destination = staging.appending(path: file.path)
-            try manager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try data.write(to: destination)
+            try write(data, to: staging.appending(path: file.path))
             done += file.size
-            progress(Double(done) / Double(Self.downloadSize))
+            progress(Double(done) / Double(descriptor.downloadSize))
         }
+        return try await finish(staging)
+    }
+
+    /// Deletes the model's downloaded files.
+    public func remove() throws {
+        let models = root.appending(path: String(descriptor.folder.split(separator: "/")[0]))
+        if FileManager.default.fileExists(atPath: models.path) { try FileManager.default.removeItem(at: models) }
+    }
+
+    private func write(_ data: Data, to destination: URL) throws {
+        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: destination)
+    }
+
+    private func finish(_ staging: URL) async throws -> InstalledModels {
+        let manager = FileManager.default
         try await compile(in: staging)
         if manager.fileExists(atPath: directory.path) { try manager.removeItem(at: directory) }
         try manager.createDirectory(at: directory.deletingLastPathComponent(), withIntermediateDirectories: true)
         try manager.moveItem(at: staging, to: directory)
-        return InstalledModels(directory: directory)
-    }
-
-    /// Deletes every downloaded model file.
-    public func remove() throws {
-        let models = root.appending(path: "Bina-0.4-Microscopy-CoreML")
-        if FileManager.default.fileExists(atPath: models.path) { try FileManager.default.removeItem(at: models) }
+        return InstalledModels(model: model, directory: directory)
     }
 
     private func compile(in directory: URL) async throws {
         let manager = FileManager.default
-        for name in Self.packages {
+        for name in descriptor.packages {
             let compiled = directory.appending(path: "compiled/\(name).mlmodelc")
             guard !manager.fileExists(atPath: compiled.path) else { continue }
             let temporary = try await MLModel.compileModel(at: directory.appending(path: "\(name).mlpackage"))

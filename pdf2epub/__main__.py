@@ -25,7 +25,9 @@ def main() -> None:
     ap.add_argument("--title", help="book title (default: detected title page, else file name)")
     ap.add_argument("--author", default="")
     ap.add_argument("--dpi", type=int, default=200, help="render resolution for OCR (200-300)")
-    ap.add_argument("--fast", action="store_true", help="one detector + INT8 reader: about 2x faster")
+    ap.add_argument("--reader", choices=["bina", "ketab"], default="bina",
+                    help="reading model: Bina 0.4 Microscopy (CC BY-NC 4.0) or Ketab OCR (Apache-2.0)")
+    ap.add_argument("--fast", action="store_true", help="Bina only: one detector + INT8 reader, about 2x faster")
     ap.add_argument("--no-correct", action="store_true",
                     help="skip the offline spelling check (word list + the OCR model's own scores)")
     ap.add_argument("--no-cover", action="store_true", help="don't use the first page as the cover image")
@@ -33,7 +35,7 @@ def main() -> None:
     a = ap.parse_args()
 
     start = time.time()
-    ocr = ocr_pdf(a.pdf, dpi=a.dpi, fast=a.fast)
+    ocr = ocr_pdf(a.pdf, dpi=a.dpi, fast=a.fast, reader=a.reader)
     stats = clean(ocr, a.pdf, spelling=not a.no_correct)
     changes = stats["corrections"]
     print(f"cleanup: {stats['junk']} stamp/handwriting lines dropped, {stats['markers']} note markers found, "

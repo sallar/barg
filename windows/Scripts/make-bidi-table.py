@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Writes windows/BargCore/BidiTable.g.cs: each code point's direction as the reader's visual-order
-step needs it (right to left: R, AL; left to right: L, EN, AN; neutral: everything else).
+step needs it (right to left: R, AL; left to right: L, EN, AN; neutral: everything else), and
+each code point's full bidi class for the port of Ketab OCR's bidi.py (`Bidi.cs`), which reads
+classes the way Python's `unicodedata.bidirectional(c) or "ON"` does: unassigned code points are ON.
 
 .NET has no public bidi-class API, and Windows' own ICU (icu.dll) needs Windows 10 1903. Unassigned
 code points take ICU's defaults: right to left in the Hebrew, Arabic and other right-to-left blocks,
 left to right elsewhere.
 
-usage: python3 windows/Scripts/make-bidi-table.py
+usage: python3 windows/Scripts/make-bidi-table.py   (Python with Unicode 16.0.0, as the prototype)
 """
 import sys
 import unicodedata
@@ -29,6 +31,20 @@ for c in range(0x110000):
         starts.append(c)
         dirs.append(d)
 
+CLASSES = ["L", "R", "AL", "EN", "ES", "ET", "AN", "CS", "NSM", "BN", "B", "S", "WS", "ON",
+           "LRE", "LRO", "RLE", "RLO", "PDF", "LRI", "RLI", "FSI", "PDI"]
+class_starts, classes = [], []
+for c in range(0x110000):
+    b = CLASSES.index(unicodedata.bidirectional(chr(c)) or "ON")
+    if not classes or classes[-1] != b:
+        class_starts.append(c)
+        classes.append(b)
+
+
+def table(values) -> str:
+    return "".join(f"        {', '.join(values[i:i + 12])},\n" for i in range(0, len(values), 12))
+
+
 rows = [", ".join(f"0x{s:X}" for s in starts[i:i + 12]) for i in range(0, len(starts), 12)]
 out = Path(__file__).resolve().parents[1] / "BargCore/BidiTable.g.cs"
 out.write_text(
@@ -41,8 +57,18 @@ out.write_text(
     + "".join(f"        {r},\n" for r in rows)
     + "    ];\n\n"
     "    /// The direction of each run: R (right to left), L (left to right) or N (neutral).\n"
-    f"    public const string Directions = \"{''.join(dirs)}\";\n"
-    "}\n",
+    f"    public const string Directions = \"{''.join(dirs)}\";\n\n"
+    "    /// First code point of each run of one bidi class, ascending.\n"
+    "    public static readonly int[] ClassStarts =\n    [\n"
+    + table([f"0x{s:X}" for s in class_starts])
+    + "    ];\n\n"
+    "    /// The bidi class of each run, as a `BidiClass`.\n"
+    "    public static readonly byte[] Classes =\n    [\n"
+    + table([str(c) for c in classes])
+    + "    ];\n"
+    "}\n\n"
+    "/// Unicode bidi classes, in the order `BidiTable.Classes` numbers them.\n"
+    f"enum BidiClass : byte {{ {', '.join(CLASSES)} }}\n",
     encoding="utf-8",
 )
-print(f"{len(starts)} runs -> {out}")
+print(f"{len(starts)} direction runs, {len(class_starts)} class runs -> {out}")

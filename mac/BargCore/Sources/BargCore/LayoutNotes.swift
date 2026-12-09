@@ -29,15 +29,25 @@ extension Layout {
     static func splitNotes(_ pages: [[LayoutLine]]) -> ([[LayoutLine]], [Int: [Block]]) {
         var notes: [Int: [Block]] = [:]
         var out: [[LayoutLine]] = []
-        for (i, p) in pages.enumerated() {
+        for (i, original) in pages.enumerated() {
+            var p = original
             let heights = p.map(\.h).sorted()
             let pageHeight = heights.isEmpty ? 0 : heights[heights.count / 2]
-            func startsNote(_ l: LayoutLine) -> Bool { firstMatch(noteStart, l.text) != nil }
-            var zone: [LayoutLine] = []
-            for l in p.reversed() {
-                guard l.h <= noteHeight * pageHeight || startsNote(l) else { break }
-                zone.insert(l, at: 0)
+            // Letter pitch: line width per character, over the page's longer lines.
+            let pitches = p.filter { $0.text.unicodeScalars.count > 25 }.map { ($0.x1 - $0.x0) / Double($0.text.unicodeScalars.count) }.sorted()
+            let pagePitch = pitches.isEmpty ? 0 : pitches[pitches.count / 2]
+            func small(_ l: LayoutLine) -> Bool {
+                let n = l.text.unicodeScalars.count
+                return l.h <= noteHeight * pageHeight || (n >= 12 && (l.x1 - l.x0) / Double(n) <= notePitch * pagePitch)
             }
+            func startsNote(_ l: LayoutLine) -> Bool { firstMatch(noteStart, l.text) != nil }
+            var zoneStart = p.count
+            for k in p.indices.reversed() {
+                if small(p[k]) && firstMatch(noteOne, p[k].text) != nil { p[k].text = noteOne.replacing(in: p[k].text, with: "۱. ") }
+                guard small(p[k]) || startsNote(p[k]) || noteInside.firstMatch(in: p[k].text, range: NSRange(p[k].text.startIndex..., in: p[k].text)) != nil else { break }
+                zoneStart = k
+            }
+            var zone = Array(p[zoneStart...])
             guard let first = zone.firstIndex(where: startsNote), zone.count <= p.count / 2 else {
                 out.append(p)
                 continue
@@ -124,14 +134,23 @@ extension Layout {
                 i += 1
                 continue
             }
-            let followers = Set("»«.،:؛)".unicodeScalars)
-            if k < notes.count, i > 0, !text[i - 1].properties.isWhitespace, !isDigit(text[i - 1]),
-               let length = digits(at: i, followedBy: { $0.properties.isWhitespace || followers.contains($0) }),
-               number(text[i..<(i + length)]) == notes[k].level {
-                out += reference(k)
-                k += 1
-                i += length
-                continue
+            // A note number glued to the end of a word: before a space or punctuation («است.۱»), or before
+            // the next word or bracket when the reader keeps a raised number on the line («نویسنده۱(»).
+            // Or glued to the start of the next word, which no real number is («در خانه ۱ماند»): it
+            // belongs to the word before. The page's next expected note, or a later one when an earlier
+            // marker was lost.
+            if k < notes.count, let length = digits(at: i, followedBy: { $0.properties.isWhitespace || followers.contains($0) || isLetter($0) }) {
+                let glued = i > 0 && !text[i - 1].properties.isWhitespace && !isDigit(text[i - 1])
+                let moved = !glued && i >= 2 && text[i - 1] == " " && !text[i - 2].properties.isWhitespace && !isDigit(text[i - 2])
+                    && i + length < text.count && (isLetter(text[i + length]) || text[i + length] == "(")
+                let n = number(text[i..<(i + length)])
+                if glued || moved, let later = (k..<notes.count).first(where: { notes[$0].level == n }) {
+                    if moved { out.removeLast() }
+                    out += reference(later) + (moved ? [" "] : [])
+                    k = later + 1
+                    i += length
+                    continue
+                }
             }
             out.append(c)
             i += 1
@@ -147,6 +166,13 @@ extension Layout {
         var after: [Int: [Block]] = [:]
         for page in notes.keys.sorted() { after[lastBlock[page] ?? blocks.count - 1, default: []] += notes[page]! }
         return blocks.enumerated().flatMap { k, b in [b] + (after[k] ?? []) }
+    }
+
+    private static let followers = Set("»«.،:؛)([]".unicodeScalars)
+
+    /// The Arabic-script letters the prototype's note rules look for (U+0621–U+064A, پ چ ژ ک گ ی).
+    private static func isLetter(_ s: Unicode.Scalar) -> Bool {
+        (0x621...0x64A).contains(s.value) || [0x67E, 0x686, 0x698, 0x6A9, 0x6AF, 0x6CC].contains(s.value)
     }
 
     /// Python's `str.isdigit()`.

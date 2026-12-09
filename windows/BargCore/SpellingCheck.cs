@@ -2,6 +2,13 @@ using System.Globalization;
 
 namespace BargCore;
 
+/// What the spelling check needs from a line reader: a line's frames, and how likely they are to say a text.
+interface ISpellingReader
+{
+    LineReader.Frames Read(PageImage page, Box box);
+    double Score(LineReader.Frames frames, int[] text);
+}
+
 /// One word the spelling check changed.
 public sealed record Correction(int Page, int Line, string Old, string New, double ImageDelta);
 
@@ -25,7 +32,7 @@ static class SpellingCheck
     const double BookConfidence = 0.95;
 
     /// Corrects `pages` in place, re-rendering only pages that have suspect words, a few pages at once.
-    public static async Task<List<Correction>> Run(List<OcrPage> pages, PdfSource pdf, double dpi, LineReader reader,
+    public static async Task<List<Correction>> Run(List<OcrPage> pages, PdfSource pdf, double dpi, ISpellingReader reader,
                                                    int pagesInFlight, Action<int> progress, CancellationToken cancellation)
     {
         var lexicon = LexiconFor(BookWords(pages));
@@ -38,7 +45,8 @@ static class SpellingCheck
                 var suspects = page.Lines.Select((line, li) =>
                 {
                     var text = Scalars.Of(line.Text);
-                    return (li, Words(text).Where(r => r.End - r.Start >= MinimumLength && !lexicon.IsKnown(text[r.Start..r.End])).ToList());
+                    return (li, Words(text).Where(r => r.End - r.Start >= MinimumLength && !InsideMarks(text, r)
+                                                       && !lexicon.IsKnown(text[r.Start..r.End])).ToList());
                 }).Where(s => s.Item2.Count > 0).ToList();
                 // Only pages with suspects are rendered at all.
                 corrections[index] = suspects.Count == 0 ? [] : Correct(page, index, suspects, pdf.Render(index, dpi), reader, lexicon, token);
@@ -49,13 +57,13 @@ static class SpellingCheck
     }
 
     static List<Correction> Correct(OcrPage page, int index, List<(int Line, List<(int Start, int End)> Ranges)> suspects, PageImage image,
-                                    LineReader reader, Lexicon lexicon, CancellationToken cancellation)
+                                    ISpellingReader reader, Lexicon lexicon, CancellationToken cancellation)
     {
         var corrections = new List<Correction>();
         foreach (var (li, ranges) in suspects)
         {
             cancellation.ThrowIfCancellationRequested();
-            var frames = reader.Read(new LineCrop(image, page.Lines[li].Box));
+            var frames = reader.Read(image, page.Lines[li].Box);
             var text = Scalars.Of(page.Lines[li].Text).ToList();
             double baseScore = reader.Score(frames, [.. text]);
             // Right to left in the string keeps the earlier ranges valid.
@@ -88,8 +96,24 @@ static class SpellingCheck
     const double JunkConfidence = 0.85;  // stamps, seals, handwriting: read with low confidence ...
     const double JunkKnownShare = 0.5;   // ... and mostly not words
 
-    /// The words of confidently read lines, counted: the book's own vocabulary.
-    internal static Dictionary<string, int> BookWords(List<OcrPage> pages)
+    /// Vowel marks, shadda, hamza above and below: part of a word, but word lists are written without them.
+    internal static bool IsVowelMark(int s) => s is >= 0x64B and <= 0x652 or 0x654 or 0x655 or 0x670;
+
+    internal static int[] WithoutMarks(int[] word) => word.Any(IsVowelMark) ? word.Where(s => !IsVowelMark(s)).ToArray() : word;
+
+    /// A fragment of a word with a vowel mark inside it («بن» of «بنّایی»): not a word on its own,
+    /// so not a spelling suspect. A mark at the end of a word («مثلاً») doesn't count.
+    internal static bool InsideMarks(int[] text, (int Start, int End) word)
+    {
+        int after = word.End;
+        while (after < text.Length && IsVowelMark(text[after])) after++;
+        if (after > word.End && after < text.Length && Letters.Contains(text[after])) return true;
+        return word.Start > 0 && IsVowelMark(text[word.Start - 1]);
+    }
+
+    /// The words of confidently read lines, counted: the book's own vocabulary (without vowel
+    /// marks when `bare`, as the junk filter counts them).
+    internal static Dictionary<string, int> BookWords(List<OcrPage> pages, bool bare = false)
     {
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var line in pages.SelectMany(p => p.Lines).Where(l => l.Confidence >= BookConfidence))
@@ -97,7 +121,7 @@ static class SpellingCheck
             var text = Scalars.Of(line.Text);
             foreach (var (start, end) in Words(text))
             {
-                string word = Scalars.String(text[start..end]);
+                string word = Scalars.String(bare ? WithoutMarks(text[start..end]) : text[start..end]);
                 counts[word] = counts.GetValueOrDefault(word) + 1;
             }
         }
@@ -111,7 +135,7 @@ static class SpellingCheck
     /// OCR confidence and mostly unknown words. Returns how many.
     public static int DropJunk(List<OcrPage> pages)
     {
-        var lexicon = LexiconFor(BookWords(pages));
+        var lexicon = LexiconFor(BookWords(pages, bare: true));
         int dropped = 0;
         foreach (var page in pages)
         {
@@ -126,13 +150,27 @@ static class SpellingCheck
         return dropped;
     }
 
-    /// Merges each line's marker re-read into its text. Returns how many markers were placed.
+    /// Merges each line's marker re-read into its text (Bina), or writes in the numbers read at its
+    /// marks (Ketab). Returns how many markers were placed.
     public static int PlaceMarkers(List<OcrPage> pages)
     {
         var counts = BookWords(pages);
         var lexicon = LexiconFor(counts);
         bool IsRealWord(int[] w) => lexicon.Zipf(w) > 0 || counts.GetValueOrDefault(Scalars.String(w)) >= BookMinimumCount;
         int markers = 0;
+        foreach (var page in pages)
+        {
+            // Ketab's numbers: only on a page with a numbered note at its foot (not an index page's «تهران ۱۴۶»).
+            var lines = page.Lines;
+            if (!lines.Skip(lines.Count / 2).Any(l => Layout.NoteStart.IsMatch(l.Text))) continue;
+            foreach (var line in lines)
+            {
+                if (line.NumberedReading is not { } numbered) continue;
+                if (NoteMarkers.PlaceNumbers(numbered.Text, line.Text, numbered.Numbers) is not { } placed) continue;
+                line.Text = placed;
+                markers += numbered.Numbers.Count;
+            }
+        }
         foreach (var line in pages.SelectMany(p => p.Lines))
         {
             if (line.MarkedReading is not { } reading) continue;
@@ -215,6 +253,7 @@ sealed class Lexicon(HashSet<string> book)
 
     public double Zipf(int[] word)
     {
+        word = SpellingCheck.WithoutMarks(word);  // word lists are written without vowel marks
         var words = WordList.Value;
         return Math.Max(words.GetValueOrDefault(Scalars.String(word)),
                         words.GetValueOrDefault(Scalars.String(word.Where(s => s != SpellingCheck.Zwnj))));
@@ -224,6 +263,7 @@ sealed class Lexicon(HashSet<string> book)
 
     public bool IsKnown(int[] word)
     {
+        word = SpellingCheck.WithoutMarks(word);
         if (book.Contains(Scalars.String(word)) || Zipf(word) > 0) return true;
         var bare = word.Where(s => s != SpellingCheck.Zwnj).ToArray();
         // Two words printed without a space, as older typesetting often does: «وانتقام», «راکشت», «ازسه».
