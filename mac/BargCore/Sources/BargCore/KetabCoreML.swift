@@ -45,9 +45,13 @@ public final class KetabCoreML: KetabRuntime, @unchecked Sendable {  // MLModel 
                 for i in 0..<readerWidth { buffer[y * strides[2] + i * strides[3]] = i < width ? input[y * width + i] : 0 }
             }
         }
-        let output = try reader.prediction(from: MLDictionaryFeatureProvider(dictionary: ["image": image]))
+        // The line's own width, as the prototype gives the ONNX reader: the reader ignores the padding
+        // after it (the 16 blank columns and the zeros up to the fixed width).
+        let widths = try MLMultiArray(shape: [1], dataType: .float32)
+        widths[0] = NSNumber(value: Float(min(inkWidth, readerWidth)))
+        let output = try reader.prediction(from: MLDictionaryFeatureProvider(dictionary: ["image": image, "widths": widths]))
             .featureValue(for: "logprobs")!.multiArrayValue!
-        // Frames past the line itself read the padding: they are left out, as the ONNX reader's lengths do.
+        // Only the frames over the line, as the ONNX reader's lengths.
         let frames = min((inkWidth + 3) / 4, output.shape[1].intValue), classes = output.shape[2].intValue
         return ReaderFrames(frames: frames, classes: classes,
                             values: Self.values(output, rows: frames, columns: classes, rowAxis: 1, columnAxis: 2))

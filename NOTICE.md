@@ -130,7 +130,7 @@ port of its pipeline.
   marked as modified.
   - **Model files:** the author's own Core ML files, unmodified, downloaded
     from <https://huggingface.co/iw4p/ketab-ocr> at commit
-    `c57c0b1cb1638d8e19448095d53aa41e377da4e8` after the user accepts the
+    `be242846e44186d500231c10f3ec3f9a5e43c535` after the user accepts the
     licence, and checked against SHA-256 values in
     `mac/BargCore/Sources/BargCore/ModelStore.swift`. They are
     `coreml/v9.mlpackage` (the line reader), `coreml/v9_alphabet.json`, and
@@ -139,8 +139,9 @@ port of its pipeline.
     downloaded. Nothing is bundled with the app.
   - The app ships the Apache-2.0 text (`mac/Barg/Apache-2.0.txt`), and its
     Licenses window credits Ketab OCR and PaddleOCR.
-  - Both are the same v9 reader at the same commit: the prototype runs the
-    ONNX files above, the Mac app these Core ML files.
+  - Both are the same v9 reader: the prototype runs the ONNX files above
+    (commit `c57c0b1`), the Mac app these Core ML files (commit `be24284`,
+    the author's export with a `widths` input).
 
 ## wordfreq (Persian word frequencies for the spelling check)
 

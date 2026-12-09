@@ -68,13 +68,13 @@ public struct ModelDescriptor: Sendable {
     static let ketab = ModelDescriptor(
         name: "Ketab OCR v9 (Core ML)", author: "iw4p", licenseName: "Apache 2.0",
         licenseURL: URL(string: "https://www.apache.org/licenses/LICENSE-2.0")!,
-        pageURL: URL(string: "https://huggingface.co/iw4p/ketab-ocr/tree/c57c0b1cb1638d8e19448095d53aa41e377da4e8/coreml")!,
-        downloadBase: URL(string: "https://huggingface.co/iw4p/ketab-ocr/resolve/c57c0b1cb1638d8e19448095d53aa41e377da4e8")!,
-        folder: "Ketab-OCR-CoreML/c57c0b1",
+        pageURL: URL(string: "https://huggingface.co/iw4p/ketab-ocr/tree/be242846e44186d500231c10f3ec3f9a5e43c535/coreml")!,
+        downloadBase: URL(string: "https://huggingface.co/iw4p/ketab-ocr/resolve/be242846e44186d500231c10f3ec3f9a5e43c535")!,
+        folder: "Ketab-OCR-CoreML/be24284",
         files: [
             File(path: "coreml/v9_alphabet.json", size: 1006, sha256: "d85a8bb8b82f64275151d32b412e20b9864cb4e0e8f0495add47e975b01f4939"),
-            File(path: "coreml/v9.mlpackage/Manifest.json", size: 617, sha256: "1ffe572c97eae089193c1e1ea3f519cb25b6a4754b70cff52714d0bc004e5722"),
-            File(path: "coreml/v9.mlpackage/Data/com.apple.CoreML/model.mlmodel", size: 64202, sha256: "f4453e27465fde6e7d36f50c4bde08a8d5f6b7c7f13d8116b2200af370661359"),
+            File(path: "coreml/v9.mlpackage/Manifest.json", size: 617, sha256: "33937f72d64fb7a3cf2114ac7c6d3eb6bbdc5891568cae7a4697ef64cd1a9d23"),
+            File(path: "coreml/v9.mlpackage/Data/com.apple.CoreML/model.mlmodel", size: 68263, sha256: "385a314d754d182b85f3a22f0fc4e98ee7d82d6e80aecf937921c4c05e85efd8"),
             File(path: "coreml/v9.mlpackage/Data/com.apple.CoreML/weights/weight.bin", size: 22532032, sha256: "fe423ef55d5dcdd2d45614beb34ac2afef74ba4a39c6c582b4729c79c297ad23"),
             File(path: "coreml/book/lines.mlpackage/Manifest.json", size: 617, sha256: "bd28af5c26183a24891f19b24553903d06aab6449b64485611550d4d70750406"),
             File(path: "coreml/book/lines.mlpackage/Data/com.apple.CoreML/model.mlmodel", size: 124968, sha256: "5fe31ed1921238ee1e1d4c2267d9fb42a11efa0d7b15860db96865e23e9651a0"),

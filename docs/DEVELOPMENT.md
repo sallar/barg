@@ -525,11 +525,13 @@ Ketab runs on **Core ML, on the CPU**, from its author's own Core ML files:
 - `coreml/v9.mlpackage` (the reader) and `coreml/v9_alphabet.json`;
 - `coreml/book/lines.mlpackage` (the detector).
 
-They are pinned to commit `c57c0b1` of `iw4p/ketab-ocr`, 27.4 MB. The reader
-takes one of eight fixed widths (128 to 1600 px) and has no width input, so
-`KetabCoreML` pads each line on the right to the next width and decodes only
-the frames over the line. The prototype runs the same v9 reader from
-`models/v9.onnx`, and the shared Ketab fixtures are v9.
+They are pinned to commit `be24284` of `iw4p/ketab-ocr`, 27.4 MB. The reader
+takes one of eight fixed widths (128 to 1600 px), so `KetabCoreML` pads each
+line on the right to the next width. Like the prototype with the ONNX reader,
+it passes the line's own width (before the 16 blank columns) as `widths`, and
+decodes only the frames over the line. The prototype runs the same v9 reader
+from `models/v9.onnx` (commit `c57c0b1`), and the shared Ketab fixtures are
+v9.
 
 Everything around the networks is `KetabOCR.swift`, behind a `KetabRuntime`
 protocol.
@@ -556,24 +558,22 @@ Both gave the same text. Bina on the same book: 11.0 s, 0.61 GB.
 
 **With the author's v9 files, against the prototype's v9:**
 - `scanned-hard.pdf` on PDFium's page images: identical to the shared oracle
-  (`scanned-hard.ketab.ocr.json`), 41 of 41 lines, before and after the
-  spelling check; 0.15% strict / 0.20% relaxed CER for both. Through Barg's
-  own rendering: 0.12% / 0.15%.
-- 21 real-book pages, same images: 0.77% of characters differ (280 of 369
-  lines identical). The cause is the reader file, not the port. The ONNX
-  reader takes each line's width and ignores the padding after it. The Core
-  ML file has no `widths` input and takes only the eight fixed widths, so it
-  also reads the zero padding up to the next width. Run without its width
-  and padded the same way, the ONNX reader gives Barg's text exactly (56 of
-  56 lines checked). Padding the lines differently can't close the gap, since
-  the fixed widths can't be avoided: even 16 blank columns and no mask differ
-  by 0.47%.
-- The gold pages score the same either way: 0.84% strict / 0.37% relaxed
-  body CER, 2.80% notes.
-- 345-page book: 22.2 s OCR (v7 with our own conversion: 16.9 s), slower
-  because lines are padded to the fixed widths.
-- A reader exported with a `widths` input would match the prototype
-  exactly.
+  (`scanned-hard.ketab.ocr.json`) after the spelling check, 41 of 41 lines;
+  0.15% strict / 0.20% relaxed CER for both. Through Barg's own rendering:
+  0.12% / 0.15%.
+- 21 real-book and fixture pages, same images: 0.054% of characters differ
+  (361 of 369 lines identical; v7 was 0.039%, 365 of 369).
+  - 4 of the 8 lines have boxes 1–2 px apart (the detector's resize, below).
+  - The other 4 come from padding. The ONNX reader's output depends a little
+    on how far the image is padded, even with `widths` (logprobs move by up
+    to about 1). The prototype pads to the longest line in the batch plus 16
+    columns; the Core ML file has to pad to a fixed width. Padded to the same
+    fixed widths, the ONNX reader gives Barg's text on all 351 lines whose
+    boxes match.
+- The gold pages: 1.06% strict / 0.42% relaxed body CER, 2.80% notes
+  (prototype 0.84% / 0.37% / 2.80%). The difference is a few characters on
+  book2 p11 from Barg's own rendering of the page.
+- 345-page book: 18.4 s OCR (v7 with our own conversion: 16.9 s).
 
 **Notes:**
 - OpenCV's resize on Apple silicon goes through hardware backends. The reader
