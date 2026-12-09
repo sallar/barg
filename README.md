@@ -35,8 +35,10 @@ offers to get it from Microsoft, and Windows asks for your permission.
 
 ## How to use it
 
-1. **Open Barg.** The first time, it asks to download its reading model
-   (about 20 MB on a Mac, 47 MB on Windows). This happens only once.
+1. **Open Barg and choose a reading model.** The first time, Barg offers two,
+   Bina and Ketab OCR, and downloads the one you choose (20 to 47 MB). This
+   happens only once. Each can work better on different books, and you can
+   download the other one later in Settings.
 2. **Drop a PDF** onto the window, or click **Choose PDF…**
 3. **Wait a moment** while Barg reads each page. On a recent Mac, a 120-page
    book takes about 20 seconds. On Windows it depends more on the PC.
@@ -51,7 +53,8 @@ with Barg from Finder.
 
 ## What Barg does
 
-- Reads Persian text with a recognition model made for Persian.
+- Reads Persian text with a recognition model made for Persian: Bina or
+  Ketab OCR, whichever you choose.
 - Fixes common misreadings with a spelling check that works offline.
 - Rebuilds paragraphs, chapters and headings, with a table of contents.
 - Removes page numbers and running headers.
@@ -62,7 +65,8 @@ with Barg from Finder.
 ## Your books stay on your computer
 
 Everything happens on your computer. Barg never uploads your books. The only
-thing it downloads is its reading model, once, and only after you agree.
+things it downloads are the reading models you choose, once each, and only
+after you agree.
 
 ## What to expect
 
@@ -75,10 +79,15 @@ supported yet.
 
 Barg is free and open source under the [MIT licence](LICENSE).
 
-The reading model, [Bina 0.4 Microscopy](https://huggingface.co/Reza2kn/Bina-0.4-Microscopy)
-by Reza2kn, is free for non-commercial use ([CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)).
-Barg downloads it from its author when you accept its licence. Credits for
-everything Barg uses are in [NOTICE.md](NOTICE.md).
+Barg can read with either of two models, downloaded from their authors when
+you accept the model's licence:
+
+- [Bina 0.4 Microscopy](https://huggingface.co/Reza2kn/Bina-0.4-Microscopy) by
+  Reza2kn, free for non-commercial use ([CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)).
+- [Ketab OCR](https://github.com/iw4p/ketab-ocr) by iw4p, free for any use
+  ([Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0)).
+
+Credits for everything Barg uses are in [NOTICE.md](NOTICE.md).
 
 ## For developers
 

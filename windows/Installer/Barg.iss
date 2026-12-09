@@ -65,8 +65,8 @@ SolidCompression=yes
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Messages]
-WelcomeLabel2=This will install [name/ver] on this PC.%n%nBarg turns Persian PDF books, scanned or digital, into right-to-left EPUB e-books. The first time you open it, Barg asks to download its reading model (about 47 MB). Books are converted on this PC and never uploaded.
-FinishedLabel=Barg is installed. You can open it from the Start menu.%n%nThe first time, Barg asks to download its reading model. This happens only once.
+WelcomeLabel2=This will install [name/ver] on this PC.%n%nBarg turns Persian PDF books, scanned or digital, into right-to-left EPUB e-books. The first time you open it, Barg asks you to choose a reading model and downloads it (28 or 47 MB). Books are converted on this PC and never uploaded.
+FinishedLabel=Barg is installed. You can open it from the Start menu.%n%nThe first time, Barg asks you to choose a reading model to download. This happens only once.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
@@ -189,8 +189,8 @@ var
 begin
   Data := ExpandConstant('{localappdata}\Barg');
   if (CurUninstallStep = usPostUninstall) and DirExists(Data) then
-    if SuppressibleMsgBox('Also remove Barg’s reading model and settings from this PC?' + #13#10#13#10 +
-        'Keep them if you might install Barg again: the model won’t need to be downloaded a second time.',
+    if SuppressibleMsgBox('Also remove Barg’s reading models and settings from this PC?' + #13#10#13#10 +
+        'Keep them if you might install Barg again: the models won’t need to be downloaded a second time.',
         mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
       DelTree(Data, True, True, True);
 end;
