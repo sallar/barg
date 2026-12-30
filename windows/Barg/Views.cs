@@ -136,7 +136,7 @@ sealed partial class Cover : Grid
                 Child = new Image { Source = image, Stretch = Stretch.Uniform },
             });
         }
-        catch (Exception e) when (e is PdfException or IOException or UnauthorizedAccessException) { }  // the icon stays
+        catch (Exception e) when (e is PdfException or IOException or UnauthorizedAccessException or OutOfMemoryException) { }  // the icon stays
     }
 }
 

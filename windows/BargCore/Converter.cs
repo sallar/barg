@@ -50,9 +50,6 @@ public sealed record ConversionResult(string Output, string Title, List<OcrPage>
 /// PDF → OCR → junk filter → note markers → Latin lines → spelling check → layout → EPUB.
 public sealed class Converter : IDisposable
 {
-    /// Pages processed at once, each with its own thread for each model, so the CPU stays busy
-    /// without the sessions competing for cores.
-    public static readonly int PagesInFlight = Math.Clamp(Environment.ProcessorCount / 2, 2, 8);
     readonly IRecognizer recognizer;
 
     /// `fastReader` applies to Bina only.
@@ -70,11 +67,13 @@ public sealed class Converter : IDisposable
     {
         using var source = new PdfSource(pdf);
         int count = source.PageCount;
+        // Each page has its own thread for each model, so the CPU stays busy without the sessions competing for cores.
+        int pagesInFlight = PageConcurrency.Pages(Model);
 
         var clock = Stopwatch.StartNew();
         var recognized = new OcrPage[count];
         int done = 0;
-        await Parallel.ForAsync(0, count, new ParallelOptions { MaxDegreeOfParallelism = PagesInFlight, CancellationToken = cancellation },
+        await Parallel.ForAsync(0, count, new ParallelOptions { MaxDegreeOfParallelism = pagesInFlight, CancellationToken = cancellation },
             (index, token) =>
             {
                 recognized[index] = recognizer.Recognize(source.Render(index, options.Dpi), token);
@@ -85,7 +84,7 @@ public sealed class Converter : IDisposable
         double recognitionSeconds = clock.Elapsed.TotalSeconds;
 
         clock.Restart();
-        var cleanup = await Clean(pages, source, options.Dpi, options.CheckSpelling, progress, cancellation);
+        var cleanup = await Clean(pages, source, options.Dpi, options.CheckSpelling, progress, pagesInFlight, cancellation);
         double cleanupSeconds = clock.Elapsed.TotalSeconds;
 
         cancellation.ThrowIfCancellationRequested();
@@ -97,21 +96,22 @@ public sealed class Converter : IDisposable
 
     /// The text steps between OCR and layout, in the prototype's order (`pdf2epub/pipeline.py`).
     public async Task<Cleanup> Clean(List<OcrPage> pages, PdfSource pdf, double dpi, bool checkSpelling,
-                                     Action<ConversionStage>? progress = null, CancellationToken cancellation = default)
+                                     Action<ConversionStage>? progress = null, int? pagesInFlight = null, CancellationToken cancellation = default)
     {
         progress ??= _ => { };
+        int atOnce = pagesInFlight ?? PageConcurrency.Pages(Model);
         var cleanup = new Cleanup
         {
             JunkLines = SpellingCheck.DropJunk(pages),
             NoteMarkers = SpellingCheck.PlaceMarkers(pages),
         };
-        cleanup.LatinLines = await LatinLines.Reread(pages, pdf, dpi, PagesInFlight,
+        cleanup.LatinLines = await LatinLines.Reread(pages, pdf, dpi, atOnce,
                                                      (line, of) => progress(new ConversionStage.ReadingLatin(line, of)), cancellation);
         if (checkSpelling)
         {
             int count = pages.Count;
             progress(new ConversionStage.CheckingSpelling(0, count));
-            cleanup.Corrections = await SpellingCheck.Run(pages, pdf, dpi, recognizer.SpellingReader, PagesInFlight,
+            cleanup.Corrections = await SpellingCheck.Run(pages, pdf, dpi, recognizer.SpellingReader, atOnce,
                                                           page => progress(new ConversionStage.CheckingSpelling(page, count)), cancellation);
         }
         return cleanup;

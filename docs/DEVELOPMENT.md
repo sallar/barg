@@ -419,6 +419,15 @@ download.
   they then sat a few pixels above the title, in Notepad too.
 - The new file picker labels its filter "All Files", but it does show only
   PDFs.
+- **Running out of memory can end the app without an error.** Reading several
+  pages at once takes a few GB: a 516-page scan with Bina peaked at 3.0 GB on
+  ARM64 and 3.3 GB on x64 with 4 pages at once (0.9 GB with one), and Ketab at
+  1.6 GB. With memory capped at 2 GB, Barg 0.3.0 failed differently from run to
+  run: an error screen, or a crash inside .NET (0xC0000005 in `coreclr.dll`).
+  `PageConcurrency.cs` therefore picks the number of pages from the free memory
+  as well as the processors, when a conversion starts. `GlobalMemoryStatusEx`
+  doesn't see a job object's limit, so to test this, occupy real memory; a job
+  limit alone changes nothing.
 
 ## Setup (Python prototype)
 
