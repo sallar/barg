@@ -33,6 +33,14 @@ offers to get it from Microsoft, and Windows asks for your permission.
 
 ![Barg for Windows reading a Persian book, in dark and light mode](docs/images/barg-windows.png)
 
+### Updates
+
+Barg can tell you when there's a new version and install it for you. It asks
+first if it may check automatically, and you can change that in Settings. To
+check yourself, choose **Barg → Check for Updates…** on a Mac, or **Settings →
+Check for Updates…** on Windows. Barg 0.3 and earlier can't do this, so
+download the next version here once.
+
 ## How to use it
 
 1. **Open Barg and choose a reading model.** The first time, Barg offers two,
@@ -64,9 +72,10 @@ with Barg from Finder.
 
 ## Your books stay on your computer
 
-Everything happens on your computer. Barg never uploads your books. The only
-things it downloads are the reading models you choose, once each, and only
-after you agree.
+Everything happens on your computer. Barg never uploads your books. It only
+downloads the reading models you choose, once each and after you agree, and new
+versions of itself from GitHub. It checks for those by itself only if you allow
+it.
 
 ## What to expect
 

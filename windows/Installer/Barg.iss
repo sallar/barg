@@ -10,6 +10,10 @@
 ; asks for administrator rights. Declining it, or a failed download, still installs Barg, which
 ; then explains how to get the runtime.
 ;
+; Barg updates itself by running a newer version of this installer with /SILENT /relaunch=1, which shows
+; only the progress and opens Barg again at the end (see windows/Barg/Updates.cs and
+; mac/Scripts/make-appcasts.sh).
+;
 ; For testing, /arch=x64 installs the x64 build on an ARM64 PC (it runs under emulation).
 
 #ifndef AppVersion
@@ -85,6 +89,10 @@ Type: dirifempty; Name: "{app}"
 Source: "{#Arm64Dir}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion; Check: InstallArm64
 Source: "{#X64Dir}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion; Check: not InstallArm64
 
+[Registry]
+; WinSparkle's settings, such as whether to check for updates.
+Root: HKCU; Subkey: "Software\Barg"; Flags: dontcreatekey uninsdeletekey
+
 [Icons]
 Name: "{autoprograms}\Barg"; Filename: "{app}\Barg.exe"
 Name: "{autodesktop}\Barg"; Filename: "{app}\Barg.exe"; Tasks: desktopicon
@@ -92,11 +100,18 @@ Name: "{autodesktop}\Barg"; Filename: "{app}\Barg.exe"; Tasks: desktopicon
 [Run]
 Filename: "{tmp}\vc_redist.exe"; Parameters: "/install /passive /norestart"; StatusMsg: "Installing the Microsoft Visual C++ Runtime…"; Flags: shellexec waituntilterminated skipifdoesntexist; Tasks: vcruntime
 Filename: "{app}\Barg.exe"; Description: "{cm:LaunchProgram,Barg}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Barg.exe"; Flags: nowait; Check: Relaunch
 
 [Code]
 function InstallArm64: Boolean;
 begin
   Result := IsArm64 and (CompareText(ExpandConstant('{param:arch|}'), 'x64') <> 0);
+end;
+
+// Barg started this update and closed itself for it.
+function Relaunch: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:relaunch|0}') = '1');
 end;
 
 function RuntimeArchitecture: String;

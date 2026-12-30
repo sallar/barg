@@ -43,6 +43,8 @@ foreach ($a in @("x64", "arm64")) {
     # PDFium's NuGet package has no licence files; these come from the matching pdfium-binaries release.
     New-Item -ItemType Directory "$out\Licenses\PDFium" | Out-Null
     Copy-Item Licenses\PDFium\* "$out\Licenses\PDFium" -Exclude README.md
+    # WinSparkle and the code built into its DLL.
+    Copy-Item -Recurse Licenses\WinSparkle "$out\Licenses\WinSparkle"
     foreach ($file in @(
             @("microsoft.netcore.app.runtime.win-$a", "LICENSE.TXT", "DotNet-LICENSE.txt"),
             @("microsoft.netcore.app.runtime.win-$a", "THIRD-PARTY-NOTICES.TXT", "DotNet-ThirdPartyNotices.txt"),

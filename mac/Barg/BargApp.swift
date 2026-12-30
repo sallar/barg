@@ -1,5 +1,6 @@
 import AppKit
 import BargCore
+import Sparkle
 import SwiftUI
 
 @main
@@ -8,6 +9,8 @@ struct BargApp: App {
     @State private var bina = ModelSetup(store: ModelStore(model: .bina))
     @State private var ketab = ModelSetup(store: ModelStore(model: .ketab))
     @State private var conversion = Conversion()
+    // Updates come from the feed attached to each GitHub release (SUFeedURL in Info.plist).
+    private let updates = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: nil)
     @AppStorage("checkSpelling") private var checkSpelling = true
     @AppStorage("readingModel") private var readingModel: ReadingModel = .bina
 
@@ -21,6 +24,8 @@ struct BargApp: App {
                         readingModel: $readingModel)
                 // Both models are checked once, so choosing between them doesn't flash a checking state.
                 .task {
+                    // Not before the window is open: Sparkle may ask right away whether to check for updates.
+                    updates.startUpdater()
                     async let first: Void = bina.check()
                     async let second: Void = ketab.check()
                     _ = await (first, second)
@@ -48,6 +53,7 @@ struct BargApp: App {
                     .disabled(setup.models == nil || conversion.isRunning)
             }
             CommandGroup(after: .appInfo) {
+                CheckForUpdatesMenuItem(updater: updates.updater)
                 LicensesMenuItem()
             }
         }
@@ -59,7 +65,7 @@ struct BargApp: App {
 
         Settings {
             SettingsView(setup: setup, readingModel: $readingModel, checkSpelling: $checkSpelling,
-                         isConverting: conversion.isRunning)
+                         isConverting: conversion.isRunning, updater: updates.updater)
         }
     }
 

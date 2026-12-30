@@ -54,14 +54,26 @@ PUBLISH=1 mac/Scripts/build-release.sh       # the same, then a GitHub release v
 ADHOC=1 mac/Scripts/build-release.sh         # ad-hoc signed zip, for anyone without the team
 ```
 
-**Releasing:** bump `MARKETING_VERSION` in Xcode, commit and push, then run
-`PUBLISH=1 mac/Scripts/build-release.sh`. It checks first that the tree is
-clean, the commit is pushed and the version tag is new. After notarization
-it tags `v<version>` on the current commit and publishes the zip, its
-SHA-256 and install notes as a GitHub release, using the GitHub CLI (`gh`).
+**Releasing.** Every release has both apps at the same version, because installed
+copies look for updates only in the latest release:
+
+1. Bump `MARKETING_VERSION` in Xcode and `<Version>` in
+   `windows/Barg/Barg.csproj` to the same version.
+2. Write what's new in `releases/<version>.md`. The update windows and the
+   release page show it.
+3. Commit and push.
+4. Build the Windows installer from that commit, on Windows, with
+   `windows\Scripts\build-release.ps1`. Copy it to `windows/artifacts/` on the Mac.
+5. Run `PUBLISH=1 mac/Scripts/build-release.sh`. It checks all of this first,
+   and that the update key is there (see [Updates](#updates)). After notarization
+   it tags `v<version>` on the current commit and publishes both apps, their
+   SHA-256 values and both update feeds as a GitHub release, using the GitHub
+   CLI (`gh`).
 
 Signing uses Xcode's automatic signing with your Apple team, with hardened
-runtime on. The team ID stays out of the repository. Set it up once:
+runtime on. Ad-hoc builds have it off, because it refuses to load Sparkle's
+framework when neither has a team. The team ID stays out of the repository. Set
+it up once:
 
 ```bash
 cp mac/Config/Signing.local.xcconfig.example mac/Config/Signing.local.xcconfig
@@ -95,6 +107,46 @@ certificate. Notarization was ready on the first retry. `stapler validate`
 and `codesign --verify --deep --strict` pass. Unzipped and marked as
 downloaded (quarantined), the app is accepted by `spctl` as "Notarized
 Developer ID". The ad-hoc build works too.
+
+### Updates
+
+Both apps use their platform's usual updater:
+[Sparkle](https://sparkle-project.org) on the Mac and its Windows counterpart,
+[WinSparkle](https://winsparkle.org), which runs the normal installer. Microsoft's own
+way, App Installer, needs a signed MSIX package, and Barg for Windows isn't signed.
+
+There is no server. Each GitHub release carries two feeds, made by
+`mac/Scripts/make-appcasts.sh`, which installed copies read from
+`https://github.com/sallar/barg/releases/latest/download/`: `appcast.xml` for
+the Mac and `appcast-windows.xml` for Windows. A release without them, or
+with only one app, stops updates until the next complete one. Pre-releases
+aren't "latest", so nobody is offered them.
+
+**The update key.** Both feeds' downloads are signed with one EdDSA key, and
+installed copies refuse anything else. The private key is in the login keychain
+of the Mac that releases, under the account `barg`; the public key is in
+`mac/Barg/Info.plist` and `windows/Barg/Updates.cs`. **Keep a backup of the private key and
+never change it.** Without it, installed copies on Windows could never update
+again. Sparkle's tools are in `mac/build/SourcePackages/artifacts/sparkle/Sparkle/bin` after a build
+with `build-release.sh`:
+
+```bash
+generate_keys --account barg              # makes the key, or prints the public one
+generate_keys --account barg -x key.txt   # exports it, to keep in a password manager
+generate_keys --account barg -f key.txt   # imports it on another Mac
+```
+
+Both apps ask on their second launch whether to check automatically, once a day.
+The Mac's build number (`CURRENT_PROJECT_VERSION`) follows `MARKETING_VERSION`,
+because Sparkle compares build numbers.
+
+Checked on 2026-12-31 with test builds, a test key and local feeds, on a Mac
+and a Windows 11 ARM64 VM: updating from one version to the next, notes, Settings and
+reopening included; refusing a download whose signature doesn't match; on
+Windows, a download through GitHub's redirect, and that an update can't close Barg
+during a conversion (on the Mac, **Install and Relaunch** does). Not checked yet:
+a notarized build, `PUBLISH=1`, an update from a real release, the x64 build,
+Sparkle's automatic installs, and what a check shows when the latest release has no feed.
 
 ### For testers
 
@@ -275,8 +327,8 @@ self-contained folders (.NET, the Windows App SDK, ONNX Runtime and PDFium
 inside, with their licences in `Licenses\`), keeps only WinUI's `en-us` and
 `fa-IR` language folders (the Windows App SDK has no setting for this, and
 other languages fall back to English), and packs both into one installer,
-`Installer\Barg.iss`, of about 111 MB. It is unsigned and is never uploaded
-anywhere; the `PUBLISH=1` release flow is the Mac's only.
+`Installer\Barg.iss`, of about 111 MB. It is unsigned. The script uploads
+nothing: the Mac's `PUBLISH=1` publishes the installer with the Mac app.
 
 The installer:
 
@@ -290,9 +342,9 @@ The installer:
   installer will add a second Barg instead of updating the first. Before
   copying, it closes a running Barg through Restart Manager and clears the
   program folder, so no files of the old version are left behind. The model
-  and settings in `%LOCALAPPDATA%\Barg` are outside it and stay. Barg doesn't
-  check for updates itself; people get a new version by running its
-  installer.
+  and settings in `%LOCALAPPDATA%\Barg` are outside it and stay. WinSparkle
+  runs it with `/SILENT /SP- /relaunch=1`, which shows only its progress and
+  opens Barg again afterwards.
 - On uninstall, asks whether to remove `%LOCALAPPDATA%\Barg` (the model and
   settings). The default is No. A silent uninstall (`/VERYSILENT`) still asks;
   with `/SUPPRESSMSGBOXES` too it keeps them.

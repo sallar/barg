@@ -164,7 +164,11 @@ port of its pipeline.
 
 ## Mac app dependencies
 
-None beyond Apple's frameworks: SwiftUI, Core ML, CoreGraphics, Vision (Latin lines), CryptoKit,
+[Sparkle](https://sparkle-project.org) 2.11 (MIT, with the licences of the code
+in it) installs updates. The app ships its licence (`mac/Barg/Sparkle-LICENSE.txt`)
+and credits it in its Licenses window.
+
+Everything else is Apple's: SwiftUI, Core ML, CoreGraphics, Vision (Latin lines), CryptoKit,
 Compression, and ICU's character-direction table (`libicucore`, part of macOS).
 
 ## Windows app dependencies
@@ -174,7 +178,8 @@ each are in the `Licenses` folder where Barg is installed. PDFium's NuGet packag
 `windows/Licenses/PDFium` keeps the licences from the matching pdfium-binaries
 release: PDFium's own and those of the code built into `pdfium.dll` (FreeType,
 HarfBuzz, ICU, libjpeg-turbo, libpng, OpenJPEG, Little CMS, zlib, Abseil and
-others).
+others). WinSparkle's has none either: `windows/Licenses/WinSparkle` has its
+licence and those of the code built into `WinSparkle.dll`.
 
 | Component | License |
 |---|---|
@@ -182,6 +187,7 @@ others).
 | Windows App SDK (WinUI 3) | Microsoft Software License Terms, redistributable runtime |
 | ONNX Runtime (`Microsoft.ML.OnnxRuntime`) | MIT, with its third-party notices |
 | PDFium 159.0.8152, built by [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) | PDFium: BSD-3-Clause and Apache-2.0; the build: MIT; built-in libraries: see `Licenses\PDFium` |
+| [WinSparkle](https://winsparkle.org) 0.9.4, which installs updates | MIT; built in: wxWidgets (wxWindows Library Licence), Expat (MIT), OpenSSL (Apache-2.0), ed25519 (zlib) |
 | [Inno Setup](https://jrsoftware.org/isinfo.php) 7, the installer and uninstaller | Inno Setup License (zlib-style) |
 
 Text recognition for Latin lines uses `Windows.Media.Ocr`, part of Windows.

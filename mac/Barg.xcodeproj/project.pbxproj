@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		B4A600000000000000000010 /* BargCore in Frameworks */ = {isa = PBXBuildFile; productRef = B4A600000000000000000011 /* BargCore */; };
+		B4A600000000000000000015 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = B4A600000000000000000016 /* Sparkle */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -42,6 +43,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B4A600000000000000000010 /* BargCore in Frameworks */,
+				B4A600000000000000000015 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -86,6 +88,7 @@
 			name = Barg;
 			packageProductDependencies = (
 				B4A600000000000000000011 /* BargCore */,
+				B4A600000000000000000016 /* Sparkle */,
 			);
 			productName = Barg;
 			productReference = B4A600000000000000000001 /* Barg.app */;
@@ -117,6 +120,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				B4A600000000000000000012 /* XCLocalSwiftPackageReference "BargCore" */,
+				B4A600000000000000000017 /* XCRemoteSwiftPackageReference "Sparkle" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = B4A600000000000000000005 /* Products */;
@@ -195,8 +199,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1;
-				ENABLE_HARDENED_RUNTIME = YES;
+				CURRENT_PROJECT_VERSION = "$(MARKETING_VERSION)";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Barg/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Barg;
@@ -222,8 +225,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1;
-				ENABLE_HARDENED_RUNTIME = YES;
+				CURRENT_PROJECT_VERSION = "$(MARKETING_VERSION)";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Barg/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Barg;
@@ -273,10 +275,26 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		B4A600000000000000000017 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.11.2;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		B4A600000000000000000011 /* BargCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = BargCore;
+		};
+		B4A600000000000000000016 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B4A600000000000000000017 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

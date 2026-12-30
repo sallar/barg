@@ -41,8 +41,13 @@ sealed partial class App : Application, IXamlMetadataProvider
         // A PDF dropped on Barg.exe or opened with it arrives as the first argument.
         string? pdf = Environment.GetCommandLineArgs().Skip(1).FirstOrDefault(a => a.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase));
         var setups = Enum.GetValues<ReadingModel>().ToDictionary(model => model, model => new ModelSetup(new ModelStore(model)));
-        window = new MainWindow(setups, new Conversion(), AppSettings.Load(), pdf);
+        var conversion = new Conversion();
+        var updates = new Updates(canQuit: () => !conversion.IsRunning,
+                                  quit: () => window?.DispatcherQueue.TryEnqueue(window.Close));
+        window = new MainWindow(setups, conversion, AppSettings.Load(), updates, pdf);
+        window.Closed += (_, _) => updates.Stop();
         window.Activate();
+        updates.Start();
     }
 
     public IXamlType GetXamlType(Type type) => controls.GetXamlType(type);

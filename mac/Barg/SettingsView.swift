@@ -1,4 +1,5 @@
 import BargCore
+import Sparkle
 import SwiftUI
 
 struct SettingsView: View {
@@ -7,6 +8,7 @@ struct SettingsView: View {
     @Binding var checkSpelling: Bool
     /// A conversion keeps its model: switching mid-way would replace its progress with a setup screen.
     let isConverting: Bool
+    let updater: SPUUpdater
     @State private var confirmingDelete = false
     @Environment(\.openWindow) private var openWindow
 
@@ -46,6 +48,8 @@ struct SettingsView: View {
                 Text("\(readingModel.summary) Each model has its own download and license.")
                     .foregroundStyle(.secondary)
             }
+
+            UpdateSettings(updater: updater)
         }
         .formStyle(.grouped)
         .frame(width: 460)

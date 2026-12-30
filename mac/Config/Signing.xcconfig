@@ -7,4 +7,10 @@
 CODE_SIGN_STYLE = Manual
 CODE_SIGN_IDENTITY = -
 
+// Notarization needs the hardened runtime, but with it on, an ad-hoc signed app can't load
+// Sparkle.framework (macOS wants both signed by the same team) and crashes at start.
+ENABLE_HARDENED_RUNTIME = $(HARDENED_RUNTIME_$(CODE_SIGN_STYLE))
+HARDENED_RUNTIME_Manual = NO
+HARDENED_RUNTIME_Automatic = YES
+
 #include? "Signing.local.xcconfig"

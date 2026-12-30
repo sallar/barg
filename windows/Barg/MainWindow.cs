@@ -42,7 +42,7 @@ sealed class MainWindow : Window
     /// The reading model chosen in Settings.
     ModelSetup setup => setups[settings.Reader];
 
-    public MainWindow(IReadOnlyDictionary<ReadingModel, ModelSetup> setups, Conversion conversion, AppSettings settings, string? pdf)
+    public MainWindow(IReadOnlyDictionary<ReadingModel, ModelSetup> setups, Conversion conversion, AppSettings settings, Updates updates, string? pdf)
     {
         this.setups = setups;
         this.conversion = conversion;
@@ -62,7 +62,7 @@ sealed class MainWindow : Window
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(settingsButton, "Settings");
         settingsButton.Click += async (_, _) =>
         {
-            await new SettingsDialog(Content.XamlRoot, settings, setups, conversion).ShowAsync();
+            await new SettingsDialog(Content.XamlRoot, settings, setups, conversion, updates).ShowAsync();
             Update();  // the reading model may have changed
         };
         var titleBar = new TitleBar

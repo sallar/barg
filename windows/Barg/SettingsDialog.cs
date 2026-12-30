@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Reflection;
 using BargCore;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -8,7 +7,7 @@ using Run = Microsoft.UI.Xaml.Documents.Run;
 
 namespace Barg;
 
-/// The spelling check, the reading model and its files, and credits (the Mac app's Settings and Licenses).
+/// The spelling check, the reading model and its files, updates, and credits (the Mac app's Settings and Licenses).
 sealed partial class SettingsDialog : ContentDialog
 {
     readonly IReadOnlyDictionary<ReadingModel, ModelSetup> setups;
@@ -18,7 +17,7 @@ sealed partial class SettingsDialog : ContentDialog
     readonly ToggleSwitch fastReader;
     readonly Dictionary<ReadingModel, (TextBlock Status, StackPanel Actions, Button Download)> cards = [];
 
-    public SettingsDialog(XamlRoot root, AppSettings settings, IReadOnlyDictionary<ReadingModel, ModelSetup> setups, Conversion conversion)
+    public SettingsDialog(XamlRoot root, AppSettings settings, IReadOnlyDictionary<ReadingModel, ModelSetup> setups, Conversion conversion, Updates updates)
     {
         this.setups = setups;
         this.conversion = conversion;
@@ -34,6 +33,12 @@ sealed partial class SettingsDialog : ContentDialog
         var reader = Toggle("Faster reader",
                             "Bina only: reads lines with the smaller 8-bit model. It can be quicker on some PCs, but makes a few more mistakes.",
                             settings.FastReader, on => { settings.FastReader = on; settings.Save(); }, out fastReader);
+
+        var automatic = Toggle("Check for updates automatically",
+                               "Once a day, Barg asks GitHub if there’s a new version. You choose when to install it.",
+                               updates.Automatic, on => updates.Automatic = on, out _);
+        var check = new Button { Content = "Check for Updates…" };
+        check.Click += (_, _) => updates.Check();
 
         // One choice per model; a model that isn't on this PC yet is downloaded from the setup page, after its licence.
         foreach (var model in Enum.GetValues<ReadingModel>())
@@ -84,6 +89,9 @@ sealed partial class SettingsDialog : ContentDialog
                     new Border { Style = Styles.Get("Card"), Child = picker },
                     reader,
                     models,
+                    Header("Updates"),
+                    automatic,
+                    check,
                     Header("About"),
                     About(),
                 },
@@ -206,7 +214,6 @@ sealed partial class SettingsDialog : ContentDialog
     /// Credits for the app, the OCR model, the word list and the libraries it ships.
     static StackPanel About()
     {
-        string version = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "";
         var credits = new StackPanel { Spacing = 12 };
         void Entry(string title, params (string Text, string? Url)[] parts)
         {
@@ -218,7 +225,7 @@ sealed partial class SettingsDialog : ContentDialog
             }
             credits.Children.Add(new StackPanel { Spacing = 2, Children = { Ui.Text(title, "BodyStrongTextBlockStyle"), body } });
         }
-        Entry($"Barg {version}", ("© 2026 Sallar Kaboli. Free and open source under the ", null), ("MIT License", "https://opensource.org/license/mit"), (".", null));
+        Entry($"Barg {Updates.Version}", ("© 2026 Sallar Kaboli. Free and open source under the ", null), ("MIT License", "https://opensource.org/license/mit"), (".", null));
         Entry(ModelStore.Bina.Name,
               ("OCR model by ", null), ("Reza2kn", ModelStore.Bina.AuthorUrl.ToString()), (", licensed ", null),
               ("CC BY-NC 4.0", ModelStore.Bina.LicenseUrl.ToString()),
@@ -237,7 +244,8 @@ sealed partial class SettingsDialog : ContentDialog
         Entry("Libraries",
               ("ONNX Runtime", "https://github.com/microsoft/onnxruntime"), (" (MIT), ", null),
               ("PDFium", "https://pdfium.googlesource.com/pdfium/"), (" from ", null), ("pdfium-binaries", "https://github.com/bblanchon/pdfium-binaries"),
-              (" (BSD 3-Clause and Apache 2.0), and the ", null), ("Windows App SDK", "https://github.com/microsoft/WindowsAppSDK"), (" (MIT).", null));
+              (" (BSD 3-Clause and Apache 2.0), ", null), ("WinSparkle", "https://winsparkle.org"),
+              (" (MIT), and the ", null), ("Windows App SDK", "https://github.com/microsoft/WindowsAppSDK"), (" (MIT).", null));
         return credits;
     }
 }

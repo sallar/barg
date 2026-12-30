@@ -32,6 +32,7 @@
          Windows ML, whose own onnxruntime.dll would clash with BargCore's. -->
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.0" />
     <PackageReference Include="Microsoft.WindowsAppSDK.Foundation" Version="2.7.0" />
+    <PackageReference Include="WinSparkle" Version="0.9.4" />
     <ProjectReference Include="..\BargCore\BargCore.csproj" />
   </ItemGroup>
 

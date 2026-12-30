@@ -17,5 +17,9 @@
 			</array>
 		</dict>
 	</array>
+	<key>SUFeedURL</key>
+	<string>https://github.com/sallar/barg/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>a///ry8KjuxdUzwnU/b7y6bjinFdSp9gSZY74BP079I=</string>
 </dict>
 </plist>
