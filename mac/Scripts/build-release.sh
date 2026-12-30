@@ -2,10 +2,10 @@
 # Builds Barg for testers: mac/build/Barg-<version>-mac.zip
 #
 #   mac/Scripts/build-release.sh
-#       Archives with Xcode's automatic signing for your team, signs with the team's
-#       cloud-managed Developer ID certificate, notarizes through the Xcode account and
-#       staples the ticket. Needs the team signed in under Xcode → Settings → Accounts.
-#       The team ID comes from BARG_TEAM_ID or mac/Config/Signing.local.xcconfig.
+#       Archives with Xcode's automatic signing for your team, signs with its Developer ID
+#       certificate, notarizes with a login saved by notarytool and staples the ticket.
+#       BARG_TEAM_ID and BARG_NOTARY_PROFILE name the team and the login, or DEVELOPMENT_TEAM
+#       and NOTARY_PROFILE in mac/Config/Signing.local.xcconfig.
 #   PUBLISH=1 mac/Scripts/build-release.sh
 #       The same, then publishes GitHub release v<version> (tagging the current commit) with
 #       gh: the Mac zip, the Windows installer of the same version, and the feeds that installed
@@ -61,8 +61,9 @@ else
         echo "or run ADHOC=1 $0 for an ad-hoc build."
         exit 1
     fi
+    profile=${BARG_NOTARY_PROFILE:-$(sed -n 's/^[[:space:]]*NOTARY_PROFILE[[:space:]]*=[[:space:]]*\([^[:space:]]*\).*/\1/p' Config/Signing.local.xcconfig 2>/dev/null || true)}
+    [[ -n "$profile" ]] || { echo "No notary login: set BARG_NOTARY_PROFILE or NOTARY_PROFILE in mac/Config/Signing.local.xcconfig (see docs/DEVELOPMENT.md)"; exit 1; }
     export_options=build/ExportOptions.plist
-    # Developer ID, signed with Xcode's cloud-managed certificate and sent to Apple's notary service.
     cat > "$export_options" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -71,7 +72,7 @@ else
 	<key>method</key><string>developer-id</string>
 	<key>signingStyle</key><string>automatic</string>
 	<key>teamID</key><string>$team</string>
-	<key>destination</key><string>upload</string>
+	<key>destination</key><string>export</string>
 </dict>
 </plist>
 PLIST
@@ -82,19 +83,16 @@ PLIST
     xcodebuild -project Barg.xcodeproj -scheme Barg $packages -configuration Release -archivePath "$archive" \
         ARCHS=arm64 CODE_SIGN_STYLE=Automatic CODE_SIGN_IDENTITY="Apple Development" DEVELOPMENT_TEAM="$team" \
         -allowProvisioningUpdates archive >> "$log" 2>&1 || { tail -30 "$log"; exit 1; }
-    echo "signing with Developer ID and sending to Apple's notary service…"
+    echo "signing with Developer ID…"
     xcodebuild -exportArchive -archivePath "$archive" -exportPath "$export" \
         -exportOptionsPlist "$export_options" -allowProvisioningUpdates >> "$log" 2>&1 \
         || { tail -30 "$log"; exit 1; }
-    # Notarization usually takes a few minutes; the notarized, stapled app can be exported once it is done.
-    for attempt in {1..60}; do
-        if xcodebuild -exportNotarizedApp -archivePath "$archive" -exportPath "$export" >> "$log" 2>&1; then break; fi
-        (( attempt == 60 )) && { echo "not notarized after 30 minutes; see $log"; exit 1; }
-        echo "waiting for notarization ($attempt)…"
-        sleep 30
-    done
     app="$export/Barg.app"
-    xcrun stapler validate "$app"
+    echo "notarizing, usually a few minutes…"
+    ditto -c -k --keepParent "$app" build/notarize.zip
+    xcrun notarytool submit build/notarize.zip --keychain-profile "$profile" --wait --timeout 30m >> "$log" 2>&1 \
+        || { tail -30 "$log"; exit 1; }
+    xcrun stapler staple "$app"  # fails if Apple didn't accept it
     spctl --assess --type execute --verbose=4 "$app"
 fi
 

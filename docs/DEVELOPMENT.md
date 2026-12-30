@@ -77,7 +77,7 @@ it up once:
 
 ```bash
 cp mac/Config/Signing.local.xcconfig.example mac/Config/Signing.local.xcconfig
-# then replace YOUR_TEAM_ID in it (Xcode → Settings → Accounts)
+# then replace YOUR_TEAM_ID (Xcode → Settings → Accounts) and YOUR_PROFILE in it
 ```
 
 Without that file, or `BARG_TEAM_ID` in the environment, the project builds
@@ -89,17 +89,16 @@ and the model would move into a container that `barg-cli` can't share.
 
 1. `xcodebuild archive -allowProvisioningUpdates` (arm64).
 2. `xcodebuild -exportArchive` with export options the script writes for your
-   team (`method` developer-id, `signingStyle` automatic, `destination` upload).
-   Xcode signs with the team's cloud-managed Developer ID certificate and
-   sends the app to Apple's notary service through the Xcode account, so no
-   app-specific password is needed.
-3. `xcodebuild -exportNotarizedApp`, retried every 30 s until notarization
-   finishes, gives the stapled app.
-4. `stapler validate`, `spctl --assess` and `codesign --verify --deep --strict`,
-   then a zip made with `ditto`.
+   team (`method` developer-id, `signingStyle` automatic) signs it with the
+   team's Developer ID certificate.
+3. `notarytool submit --wait` sends it to Apple's notary service, and
+   `stapler staple` attaches the ticket.
+4. `spctl --assess` and `codesign --verify --deep --strict`, then a zip made
+   with `ditto`.
 
-This needs the team signed in under Xcode → Settings → Accounts, as Account
-Holder or as an Admin with access to cloud-managed Developer ID certificates.
+This needs the team signed in under Xcode → Settings → Accounts, and a login for
+the notary service: save one with `xcrun notarytool store-credentials` and name
+it in `Signing.local.xcconfig` as `NOTARY_PROFILE`.
 
 Verified end to end on 2026-11-30. The script produced `Barg-0.1.0.zip`
 (arm64, hardened runtime), signed with the team's Developer ID Application
