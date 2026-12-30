@@ -84,10 +84,16 @@ static partial class LatinLines
     static Func<PageImage, Task<string>>? CreateRecognizer()
     {
         if (FindLanguage() is not { } language || Windows.Media.Ocr.OcrEngine.TryCreateFromLanguage(language) is not { } engine) return null;
+        // The engine fails with "Another RecognizeAsync operation is already running!" if asked for a second line
+        // meanwhile, so the pages take turns; each still renders and crops on its own thread.
+        var turn = new SemaphoreSlim(1);
         return async image =>
         {
             using var bitmap = ToSoftwareBitmap(Fit(WithBorder(image), (int)Windows.Media.Ocr.OcrEngine.MaxImageDimension));
-            var result = await engine.RecognizeAsync(bitmap);
+            await turn.WaitAsync();
+            Windows.Media.Ocr.OcrResult result;
+            try { result = await engine.RecognizeAsync(bitmap); }
+            finally { turn.Release(); }
             // The pieces it finds, left to right.
             return string.Join(" ", result.Lines.OrderBy(l => l.Words.Count > 0 ? l.Words[0].BoundingRect.X : 0).Select(l => l.Text));
         };
