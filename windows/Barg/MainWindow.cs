@@ -294,7 +294,8 @@ sealed class MainWindow : Window
     /// but it is in physical ones: at 175% the gear sat about 90 pixels too far left.
     void FitCaptionButtons(TitleBar titleBar)
     {
-        if (titleBar.XamlRoot is null || VisualTreeHelper.GetChildrenCount(titleBar) == 0
+        // A last layout pass comes after the window has closed, when AppWindow is null.
+        if (AppWindow is null || titleBar.XamlRoot is null || VisualTreeHelper.GetChildrenCount(titleBar) == 0
             || VisualTreeHelper.GetChild(titleBar, 0) is not Grid { ColumnDefinitions.Count: 12 } layout) return;
         var rightPadding = layout.ColumnDefinitions[11];  // "RightPaddingColumn" in the control's template
         double width = AppWindow.TitleBar.RightInset / titleBar.XamlRoot.RasterizationScale;
