@@ -428,6 +428,15 @@ download.
   as well as the processors, when a conversion starts. `GlobalMemoryStatusEx`
   doesn't see a job object's limit, so to test this, occupy real memory; a job
   limit alone changes nothing.
+- **Windows' OCR engine reads one line at a time.** Asked for a second line
+  meanwhile, `OcrEngine.RecognizeAsync` fails with "Another RecognizeAsync
+  operation is already running!". Up to 0.3.0 the pages shared one engine
+  without taking turns, so a book with Latin text on several pages could fail
+  after its pages were read, with either model. `LatinLinesTests` covers it, on
+  Windows only.
+- **A window gets one more layout pass after it closes**, when its `AppWindow`
+  is null. Reading it there ended the app with 0xC000027B on every close, up to
+  0.3.0.
 
 ## Setup (Python prototype)
 
