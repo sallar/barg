@@ -100,11 +100,9 @@ This needs the team signed in under Xcode → Settings → Accounts, and a login
 the notary service: save one with `xcrun notarytool store-credentials` and name
 it in `Signing.local.xcconfig` as `NOTARY_PROFILE`.
 
-Verified end to end on 2026-11-30. The script produced `Barg-0.1.0.zip`
-(arm64, hardened runtime), signed with the team's Developer ID Application
-certificate. Notarization was ready on the first retry. `stapler validate`
-and `codesign --verify --deep --strict` pass. Unzipped and marked as
-downloaded (quarantined), the app is accepted by `spctl` as "Notarized
+Verified end to end on 2026-12-31 with 0.4.0: Apple's notary service accepted the
+app, Sparkle's helpers in it have the Developer ID signature and hardened
+runtime too, and `spctl` accepts the unzipped, quarantined app as "Notarized
 Developer ID". The ad-hoc build works too.
 
 ### Updates
@@ -143,9 +141,11 @@ Checked on 2026-12-31 with test builds, a test key and local feeds, on a Mac
 and a Windows 11 ARM64 VM: updating from one version to the next, notes, Settings and
 reopening included; refusing a download whose signature doesn't match; on
 Windows, a download through GitHub's redirect, and that an update can't close Barg
-during a conversion (on the Mac, **Install and Relaunch** does). Not checked yet:
-a notarized build, `PUBLISH=1`, an update from a real release, the x64 build,
-Sparkle's automatic installs, and what a check shows when the latest release has no feed.
+during a conversion (on the Mac, **Install and Relaunch** does). With the 0.4.0
+builds: the installer updates 0.3.1 and reopens Barg, and the x64 build starts
+under emulation. If the latest release has no feed, a check on the Mac says it
+couldn't get the update information. Not checked yet: an update from one real
+release to the next, an update of the x64 build, and Sparkle's automatic installs.
 
 ### For testers
 
