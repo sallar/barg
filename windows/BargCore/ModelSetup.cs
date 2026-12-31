@@ -22,8 +22,27 @@ public sealed class ModelSetup(ModelStore store)
     public ModelCard Card => store.Card;
     public event Action? Changed;
 
+    public Task ChangeFolder(string root)
+    {
+        store = new ModelStore(root, Card.Model, ModelFolder.Current);
+        return Check();
+    }
+
+    public bool CanConvert()
+    {
+        if (Models is null) return false;
+        try { store.CheckAccess(); return true; }
+        catch (IOException error)
+        {
+            Models = null;
+            Set(new Phase.Failed(error.Message));
+            return false;
+        }
+    }
+
     public async Task Check()
     {
+        Models = null;
         Set(new Phase.Checking());
         try
         {

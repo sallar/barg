@@ -170,7 +170,7 @@ sealed partial class SetupView : Grid
     readonly StackPanel downloading;
     readonly FontIcon statusIcon = new() { FontSize = 16, VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock statusText = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, IsTextSelectionEnabled = true };
-    readonly StackPanel message;
+    readonly Grid message;
     ReadingModel selected, followed;  // followed: the Settings choice last seen, to follow changes made there
     bool twoColumns;
 
@@ -235,7 +235,13 @@ sealed partial class SetupView : Grid
 
         AutomationProperties.SetName(progress, "Downloading the reading model");
         downloading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { progress, progressText } };
-        message = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { statusIcon, statusText } };
+        SetColumn(statusText, 1);
+        message = new Grid
+        {
+            ColumnSpacing = 8,
+            ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition() },
+            Children = { statusIcon, statusText },
+        };
         accept.Content = acceptText;
         download.Click += async (_, _) =>
         {

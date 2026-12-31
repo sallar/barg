@@ -57,6 +57,18 @@ download the next version here once.
 On a Mac you can also drop a PDF on Barg's icon in the Dock, or open a PDF
 with Barg from Finder.
 
+### Where Windows keeps the models
+
+In **Settings → Model Folder**, choose a dedicated folder on another drive.
+Barg copies verified models that are missing there, leaves the originals in
+place and checks the new files. **Use Default** switches back. Check that the
+new copy works before removing old files to free up space.
+
+For a portable build, create a folder called `Models` next to `Barg.exe` and
+choose it in Settings. Take that folder with the app. Select it again on a new PC.
+If the drive is unavailable, reconnect it or select another folder in Settings. For an installed copy, keep the
+models outside the installation folder because Setup replaces it on updates.
+
 ![Barg checking spelling, in dark and light mode](docs/images/barg-light-dark.png)
 
 ## What Barg does

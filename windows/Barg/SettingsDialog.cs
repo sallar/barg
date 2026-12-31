@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using BargCore;
+using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
+using Microsoft.Windows.Storage.Pickers;
 using Run = Microsoft.UI.Xaml.Documents.Run;
 
 namespace Barg;
@@ -17,7 +19,13 @@ sealed partial class SettingsDialog : ContentDialog
     readonly ToggleSwitch fastReader;
     readonly Dictionary<ReadingModel, (TextBlock Status, StackPanel Actions, Button Download)> cards = [];
 
-    public SettingsDialog(XamlRoot root, AppSettings settings, IReadOnlyDictionary<ReadingModel, ModelSetup> setups, Conversion conversion, Updates updates)
+    readonly Button chooseFolder = new() { Content = "Choose Folder…" };
+    readonly Button resetFolder = new() { Content = "Use Default" };
+    readonly TextBlock folder = Ui.Text("", "SecondaryBody");
+    readonly TextBlock folderError = Ui.Text("", "SecondaryCaption");
+    bool changingFolder;
+
+    public SettingsDialog(XamlRoot root, WindowId windowId, AppSettings settings, IReadOnlyDictionary<ReadingModel, ModelSetup> setups, Conversion conversion, Updates updates)
     {
         this.setups = setups;
         this.conversion = conversion;
@@ -74,6 +82,10 @@ sealed partial class SettingsDialog : ContentDialog
 
         var models = new StackPanel { Spacing = 8 };
         foreach (var model in Enum.GetValues<ReadingModel>()) models.Children.Add(ModelCard(setups[model]));
+        chooseFolder.Click += async (_, _) => await ChangeFolder(windowId, reset: false);
+        resetFolder.Click += async (_, _) => await ChangeFolder(windowId, reset: true);
+        Closing += (_, args) => args.Cancel = changingFolder;
+        folderError.Visibility = Visibility.Collapsed;
 
         Content = new ScrollViewer
         {
@@ -88,6 +100,11 @@ sealed partial class SettingsDialog : ContentDialog
                     Header("Reading Model"),
                     new Border { Style = Styles.Get("Card"), Child = picker },
                     reader,
+                    Header("Model Folder"),
+                    folder,
+                    Ui.Text("Barg copies missing models to the new folder and keeps the originals. Choose a dedicated folder for both models.", "SecondaryCaption"),
+                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { chooseFolder, resetFolder } },
+                    folderError,
                     models,
                     Header("Updates"),
                     automatic,
@@ -113,7 +130,7 @@ sealed partial class SettingsDialog : ContentDialog
     Border ModelCard(ModelSetup setup)
     {
         var card = setup.Card;
-        var status = new TextBlock { Style = Styles.Get("SecondaryBody") };
+        var status = new TextBlock { Style = Styles.Get("SecondaryBody"), TextWrapping = TextWrapping.Wrap };
         var check = new Button { Content = "Check Files" };
         check.Click += async (_, _) => await setup.Check();
         var show = new Button { Content = "Show in Explorer" };
@@ -159,8 +176,45 @@ sealed partial class SettingsDialog : ContentDialog
         };
     }
 
+    bool Busy => conversion.IsRunning || setups.Values.Any(s => s.Current is ModelSetup.Phase.Checking or ModelSetup.Phase.Downloading);
+
+    async Task ChangeFolder(WindowId windowId, bool reset)
+    {
+        if (Busy || changingFolder) return;
+        changingFolder = true;
+        folderError.Visibility = Visibility.Collapsed;
+        Update();
+        try
+        {
+            string? path = null;
+            if (!reset)
+            {
+                var selected = await new FolderPicker(windowId).PickSingleFolderAsync();
+                if (selected is null || Busy) return;
+                path = selected.Path;
+            }
+            var installed = setups.Values.Select(s => s.Models).OfType<InstalledModels>();
+            string root = await ModelFolder.Current.Select(path, installed);
+            conversion.ReleaseModels();
+            await Task.WhenAll(setups.Values.Select(s => s.ChangeFolder(root)));
+        }
+        catch (Exception e)
+        {
+            folderError.Text = $"Couldn’t change the model folder. {e.Message}";
+            folderError.Visibility = Visibility.Visible;
+        }
+        finally
+        {
+            changingFolder = false;
+            Update();
+        }
+    }
+
     void Update()
     {
+        folder.Text = changingFolder ? "Changing folder…" : setups[settings.Reader].Folder;
+        chooseFolder.IsEnabled = !changingFolder && !Busy;
+        resetFolder.IsEnabled = chooseFolder.IsEnabled && setups[settings.Reader].Folder != ModelFolder.Current.Default;
         foreach (var (model, (status, actions, download)) in cards)
         {
             var setup = setups[model];
@@ -170,17 +224,18 @@ sealed partial class SettingsDialog : ContentDialog
                 ModelSetup.Phase.Ready => "Installed and verified",
                 ModelSetup.Phase.Downloading => "Downloading…",
                 ModelSetup.Phase.NeedsDownload { Damaged: true } => "Damaged",
-                ModelSetup.Phase.NeedsDownload => "Not on this PC",
+                ModelSetup.Phase.NeedsDownload => "Not in this folder",
+                ModelSetup.Phase.Failed failure => failure.Message,
                 _ => "Error",
             };
-            bool enabled = setup.Models is not null && !conversion.IsRunning;
+            bool enabled = setup.Models is not null && !conversion.IsRunning && !changingFolder;
             foreach (var button in actions.Children.OfType<Button>()) button.IsEnabled = enabled;
             bool missing = setup.Current is ModelSetup.Phase.NeedsDownload or ModelSetup.Phase.Failed;
             actions.Visibility = missing ? Visibility.Collapsed : Visibility.Visible;
             download.Visibility = missing ? Visibility.Visible : Visibility.Collapsed;
-            download.IsEnabled = !conversion.IsRunning;
+            download.IsEnabled = !conversion.IsRunning && !changingFolder;
         }
-        picker.IsEnabled = !conversion.IsRunning;  // the running conversion keeps its model
+        picker.IsEnabled = !conversion.IsRunning && !changingFolder;
         fastReader.IsEnabled = settings.Reader == ReadingModel.Bina;
     }
 

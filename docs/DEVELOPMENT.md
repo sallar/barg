@@ -294,9 +294,11 @@ PDF).
   downloaded later in Settings. Settings
   keeps the picker, and a model that isn't on this PC has a Download button
   there that opens the same page with it selected. `barg-cli --reader ketab`
-  picks Ketab on the command line. Every file is checked by SHA-256 and kept in
-  `%LOCALAPPDATA%\Barg\Models`, shared with `barg-cli`. Only `.onnx` files and
-  `vocab.json` are fetched.
+  picks Ketab on the command line. Every file is checked by SHA-256. The app
+  and CLI read the chosen folder from `%LOCALAPPDATA%\Barg\model-folder.txt`.
+  The default stays `%LOCALAPPDATA%\Barg\Models`. An explicit portable choice
+  uses `@portable` relative to the executable, ignored for installed builds.
+  Only `.onnx` files and `vocab.json` are fetched.
 - **Pipeline:** `windows/BargCore` is a file-by-file port of `mac/BargCore`.
   PDFium renders pages, ONNX Runtime runs the detectors and the full-precision
   reader on the CPU, and `Windows.Media.Ocr` re-reads Latin lines. Settings
