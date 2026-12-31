@@ -62,7 +62,7 @@ sealed class MainWindow : Window
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(settingsButton, "Settings");
         settingsButton.Click += async (_, _) =>
         {
-            await new SettingsDialog(Content.XamlRoot, settings, setups, conversion, updates).ShowAsync();
+            await new SettingsDialog(Content.XamlRoot, AppWindow.Id, settings, setups, conversion, updates).ShowAsync();
             Update();  // the reading model may have changed
         };
         var titleBar = new TitleBar
@@ -193,7 +193,7 @@ sealed class MainWindow : Window
 
     void Convert(string pdf)
     {
-        if (setup.Models is not { } models)
+        if (!setup.CanConvert() || setup.Models is not { } models)
         {
             waitingPdf = pdf;
             return;

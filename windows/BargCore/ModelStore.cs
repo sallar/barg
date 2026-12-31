@@ -69,10 +69,13 @@ public sealed class ModelStore(string root, ReadingModel model)
 
     public static ModelCard CardFor(ReadingModel model) => model == ReadingModel.Ketab ? Ketab : Bina;
 
-    /// `%LOCALAPPDATA%\Barg\Models`, shared by the app and the command-line tool.
-    public static string DefaultRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Barg", "Models");
+    /// The current model folder, shared by the app and the command-line tool.
+    public static string DefaultRoot => ModelFolder.Current.Load();
 
-    public ModelStore(ReadingModel model = ReadingModel.Bina) : this(DefaultRoot, model) { }
+    readonly ModelFolder? preference;
+    public ModelStore(ReadingModel model = ReadingModel.Bina) : this(DefaultRoot, model, ModelFolder.Current) { }
+    internal ModelStore(string root, ReadingModel model, ModelFolder preference) : this(root, model) => this.preference = preference;
+    internal void CheckAccess() => preference?.CheckAccess(Root);
 
     public ModelStore(string root) : this(root, ReadingModel.Bina) { }
 
@@ -84,6 +87,7 @@ public sealed class ModelStore(string root, ReadingModel model)
     /// Checks every file against its checksum.
     public async Task<(ModelStatus Status, InstalledModels? Models)> Status(CancellationToken cancellation = default)
     {
+        CheckAccess();
         if (!Card.Files.All(f => File.Exists(Path.Combine(Directory, f.Path)))) return (ModelStatus.Missing, null);
         foreach (var file in Card.Files)
         {
@@ -93,10 +97,35 @@ public sealed class ModelStore(string root, ReadingModel model)
         return (ModelStatus.Ready, new InstalledModels(Card.Model, Directory));
     }
 
+    /// Only copy a verified installation's published files. Never replace an existing revision.
+    internal async Task CopyIfMissing(InstalledModels source)
+    {
+        if (System.IO.Directory.Exists(Directory)) return;
+        string staging = Path.Combine(Root, $".copy-{Guid.NewGuid()}");
+        try
+        {
+            foreach (var file in Card.Files)
+            {
+                string destination = Path.Combine(staging, file.Path);
+                System.IO.Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                await using var input = File.OpenRead(Path.Combine(source.Directory, file.Path));
+                await using var output = File.Create(destination);
+                await input.CopyToAsync(output);
+            }
+            System.IO.Directory.CreateDirectory(ModelsDirectory);
+            System.IO.Directory.Move(staging, Directory);
+        }
+        finally
+        {
+            if (System.IO.Directory.Exists(staging)) System.IO.Directory.Delete(staging, recursive: true);
+        }
+    }
+
     /// Downloads every file into a staging folder, checks it, then moves the result into place.
     /// `progress` gets the fraction of bytes downloaded.
     public async Task<InstalledModels> Install(Action<double> progress, CancellationToken cancellation = default)
     {
+        CheckAccess();
         string staging = Path.Combine(Root, $".download-{Guid.NewGuid()}");
         System.IO.Directory.CreateDirectory(staging);
         try
@@ -130,9 +159,7 @@ public sealed class ModelStore(string root, ReadingModel model)
                 done += file.Size;
                 progress((double)done / total);
             }
-            if (System.IO.Directory.Exists(Directory)) System.IO.Directory.Delete(Directory, recursive: true);
-            System.IO.Directory.CreateDirectory(ModelsDirectory);
-            System.IO.Directory.Move(staging, Directory);
+            InstallVerifiedFiles(staging);
             return new InstalledModels(Card.Model, Directory);
         }
         finally
@@ -141,10 +168,40 @@ public sealed class ModelStore(string root, ReadingModel model)
         }
     }
 
-    /// Deletes this model's downloaded files.
+    /// The download has been verified. Repair an existing revision without touching unrelated files.
+    internal void InstallVerifiedFiles(string staging)
+    {
+        if (!System.IO.Directory.Exists(Directory))
+        {
+            System.IO.Directory.CreateDirectory(ModelsDirectory);
+            System.IO.Directory.Move(staging, Directory);
+            return;
+        }
+        foreach (var file in Card.Files)
+        {
+            string target = Path.Combine(Directory, file.Path);
+            System.IO.Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Move(Path.Combine(staging, file.Path), target, overwrite: true);
+        }
+    }
+
+    /// A user-selected folder may contain unrelated files. Remove only this revision's files.
     public void Remove()
     {
-        if (System.IO.Directory.Exists(ModelsDirectory)) System.IO.Directory.Delete(ModelsDirectory, recursive: true);
+        foreach (var file in Card.Files)
+        {
+            string path = Path.Combine(Directory, file.Path);
+            if (File.Exists(path)) File.Delete(path);
+            DeleteIfEmpty(Path.GetDirectoryName(path)!);
+        }
+        DeleteIfEmpty(Directory);
+        DeleteIfEmpty(ModelsDirectory);
+
+        static void DeleteIfEmpty(string path)
+        {
+            if (System.IO.Directory.Exists(path) && !System.IO.Directory.EnumerateFileSystemEntries(path).Any())
+                System.IO.Directory.Delete(path);
+        }
     }
 }
 
