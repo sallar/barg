@@ -144,8 +144,9 @@ Windows, a download through GitHub's redirect, and that an update can't close Ba
 during a conversion (on the Mac, **Install and Relaunch** does). With the 0.4.0
 builds: the installer updates 0.3.1 and reopens Barg, and the x64 build starts
 under emulation. If the latest release has no feed, a check on the Mac says it
-couldn't get the update information. Not checked yet: an update from one real
-release to the next, an update of the x64 build, and Sparkle's automatic installs.
+couldn't get the update information. On 2027-01-01 the released 0.4.0 updated itself
+to the released 0.5.0 on the Windows VM. Not checked yet: the same on a Mac, an
+update of the x64 build, and Sparkle's automatic installs.
 
 ### For testers
 
