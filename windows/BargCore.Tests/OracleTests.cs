@@ -60,6 +60,17 @@ public sealed class OracleTests
             Assert.AreEqual(c.GetProperty("tidy").GetString(), KetabReader.Tidy(c.GetProperty("text").GetString()!), c.GetProperty("text").GetString());
     }
 
+    [TestMethod(DisplayName = "A symbol that isn't text gives its probability to the class it counts as")]
+    public void FoldsSymbols()
+    {
+        // Two frames of three classes; the second has neither class 2 nor the blank.
+        float[] values = [MathF.Log(0.3f), MathF.Log(0.2f), MathF.Log(0.5f), float.NegativeInfinity, 0, float.NegativeInfinity];
+        KetabReader.Fold(values, classes: 3, from: 2, to: 0);
+        Assert.AreEqual(0.8, Math.Exp(values[0]), 1e-6);
+        Assert.AreEqual(0.2, Math.Exp(values[1]), 1e-6);
+        CollectionAssert.AreEqual(new[] { float.NegativeInfinity, float.NegativeInfinity, 0, float.NegativeInfinity }, values[2..]);
+    }
+
     [TestMethod(DisplayName = "Line boxes are put in reading order as the prototype orders Ketab's boxes")]
     public void KetabReadingOrderMatches()
     {

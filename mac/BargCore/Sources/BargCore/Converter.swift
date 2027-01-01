@@ -64,7 +64,7 @@ public struct Converter: Sendable {
     public init(models: InstalledModels) throws {
         switch models.model {
         case .bina: reader = .bina(try PageRecognizer(models: models))
-        case .ketab: reader = .ketab(KetabPages(runtime: try KetabCoreML(detector: models.ketabDetector, reader: models.ketabReader,
+        case .ketab: reader = .ketab(KetabPages(runtime: try KetabCoreML(detector: models.ketabDetector, reader: models.ketabReader(width:),
                                                                                      alphabet: models.ketabAlphabet)))
         }
     }

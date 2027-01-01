@@ -118,8 +118,8 @@ port of its pipeline.
   `windows/BargCore/ModelStore.cs`, after showing the Apache-2.0 licence. The
   model is never bundled with the app, and no Bina files are needed for it.
 - **Optional reading model (`--reader ketab`):** the prototype downloads two
-  model files from the author's Hugging Face repository at commit `c57c0b1`,
-  checked against SHA-256 values in `pdf2epub/ketab.py`: `models/v9.onnx` (the
+  model files from the author's Hugging Face repository at commit `8a01638`,
+  checked against SHA-256 values in `pdf2epub/ketab.py`: `models/v11.onnx` (the
   line reader) and `book/lines.onnx` (the line detector, PaddleOCR PP-OCRv5
   mobile, Apache-2.0, exported to ONNX by the author). Nothing from Bina is
   used on this path. `pdf2epub/ketab.py` adapts Ketab OCR's pre- and
@@ -130,18 +130,18 @@ port of its pipeline.
   marked as modified.
   - **Model files:** the author's own Core ML files, unmodified, downloaded
     from <https://huggingface.co/iw4p/ketab-ocr> at commit
-    `be242846e44186d500231c10f3ec3f9a5e43c535` after the user accepts the
+    `8a01638aea58d5775bf60037e722578ec5e67048` after the user accepts the
     licence, and checked against SHA-256 values in
     `mac/BargCore/Sources/BargCore/ModelStore.swift`. They are
-    `coreml/v9.mlpackage` (the line reader), `coreml/v9_alphabet.json`, and
+    the eight `coreml/v11-fixed/v11-*.mlpackage` packages (the line reader, one per line width;
+    their identical weights file is downloaded once), `coreml/v11_alphabet.json`, and
     `coreml/book/lines.mlpackage` (the line detector, PaddleOCR PP-OCRv5
     mobile, Apache-2.0). The repository's other Core ML models are not
     downloaded. Nothing is bundled with the app.
   - The app ships the Apache-2.0 text (`mac/Barg/Apache-2.0.txt`), and its
     Licenses window credits Ketab OCR and PaddleOCR.
-  - Both are the same v9 reader: the prototype runs the ONNX files above
-    (commit `c57c0b1`), the Mac app these Core ML files (commit `be24284`,
-    the author's export with a `widths` input).
+  - Both are the same v11 reader, from the same commit: the prototype and the
+    Windows app run the ONNX files above, the Mac app these Core ML files.
 
 ## wordfreq (Persian word frequencies for the spelling check)
 

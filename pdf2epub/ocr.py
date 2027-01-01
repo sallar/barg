@@ -18,7 +18,7 @@ import pypdfium2 as pdfium
 ROOT = Path(__file__).resolve().parent.parent
 MODEL_DIR = ROOT / "models" / "Bina-0.4-Microscopy"
 CACHE_VERSION = 9
-KETAB_VERSION = 3  # reader v9 (was v7); Bina's cache stays
+KETAB_VERSION = 4  # reader v11 (was v9); Bina's cache stays
 MERGE_GAP = 4.0  # join boxes on one row separated by less than this x line height
 
 

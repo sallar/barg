@@ -29,7 +29,7 @@ public sealed class InstalledModels(ReadingModel model, string directory)
     internal string Reader => Path.Combine(Directory, "reader.onnx");
     internal string FastReader => Path.Combine(Directory, "reader.int8.onnx");
     internal string Detector(Detector detector) => Path.Combine(Directory, detector == BargCore.Detector.Main ? "det_main.onnx" : "det_print.onnx");
-    internal string KetabReader => Path.Combine(Directory, "models", "v9.onnx");
+    internal string KetabReader => Path.Combine(Directory, "models", "v11.onnx");
     internal string KetabLines => Path.Combine(Directory, "book", "lines.onnx");
 }
 
@@ -59,11 +59,11 @@ public sealed class ModelStore(string root, ReadingModel model)
 
     public static readonly ModelCard Ketab = new(
         ReadingModel.Ketab, "Ketab OCR", "iw4p", "iw4p/ketab-ocr",
-        // The commit the prototype was built and tested with: reader v9, the author's default.
-        "c57c0b1cb1638d8e19448095d53aa41e377da4e8",
+        // The commit the prototype was built and tested with: reader v11, the author's default.
+        "8a01638aea58d5775bf60037e722578ec5e67048",
         "Apache 2.0", new Uri("https://www.apache.org/licenses/LICENSE-2.0"), "ketab-ocr",
         [
-            new("models/v9.onnx", 23339549, "7c40152be091cc055e9c01dbf24eefb0fc5444da3c31b6778a3c23bb91c6539c"),
+            new("models/v11.onnx", 23308923, "6812ad819f81d79323ac140baa75259127499a076d0e6686f197bd48a3d100f0"),
             new("book/lines.onnx", 4826590, "6e58ad7b36ebe196f8dfabc26bb5a47e2dde247d8aba0c084149a00ef67af85e"),
         ]);
 
@@ -130,7 +130,7 @@ public sealed class ModelStore(string root, ReadingModel model)
                 done += file.Size;
                 progress((double)done / total);
             }
-            if (System.IO.Directory.Exists(Directory)) System.IO.Directory.Delete(Directory, recursive: true);
+            Remove();  // a damaged copy, and any older revision
             System.IO.Directory.CreateDirectory(ModelsDirectory);
             System.IO.Directory.Move(staging, Directory);
             return new InstalledModels(Card.Model, Directory);

@@ -23,7 +23,13 @@ sealed class KetabReader : ISpellingReader
     readonly InferenceSession session;
     readonly int[] alphabet;
     readonly Dictionary<int, int> ids = [];
+    readonly List<(int From, int To)> folds = [];
     readonly int lineHeight;
+
+    /// Symbols of the reader that aren't text here, and what they count as: the marker it writes
+    /// before a raised note number is nothing (notes are placed by where the number is), and the «ي»
+    /// it writes for a final ye printed with two dots is the Persian «ی», as everywhere else in the book.
+    static readonly (int Symbol, int? As)[] Folds = [(0xE0F1, null), ('ي', 'ی')];
 
     public KetabReader(InferenceSession session)
     {
@@ -31,6 +37,8 @@ sealed class KetabReader : ISpellingReader
         var metadata = session.ModelMetadata.CustomMetadataMap;
         alphabet = JsonSerializer.Deserialize<string[]>(metadata["alphabet"])!.Select(c => Scalars.Of(c)[0]).ToArray();
         for (int i = 0; i < alphabet.Length; i++) ids[alphabet[i]] = i + 1;  // as a Python dict comprehension: a later duplicate wins
+        foreach (var (symbol, target) in Folds)
+            if (ids.TryGetValue(symbol, out int from)) folds.Add((from, target is int c ? ids[c] : 0));  // 0: CTC's blank
         lineHeight = metadata.TryGetValue("line_height", out var h) ? int.Parse(h, System.Globalization.CultureInfo.InvariantCulture) : 48;
     }
 
@@ -182,7 +190,20 @@ sealed class KetabReader : ISpellingReader
         var shape = outputs[0].GetTensorTypeAndShape().Shape;
         int classes = (int)shape[2];
         int count = (int)Math.Min(outputs[1].GetTensorDataAsSpan<long>()[0], shape[1]);
-        return new LineReader.Frames(count, classes, outputs[0].GetTensorDataAsSpan<float>()[..(count * classes)].ToArray());
+        var values = outputs[0].GetTensorDataAsSpan<float>()[..(count * classes)].ToArray();
+        foreach (var (from, to) in folds) Fold(values, classes, from, to);
+        return new LineReader.Frames(count, classes, values);
+    }
+
+    /// Adds class `from`'s probability to class `to`'s in every frame, and leaves `from` none.
+    internal static void Fold(float[] values, int classes, int from, int to)
+    {
+        for (int i = 0; i < values.Length; i += classes)
+        {
+            float a = values[i + from], b = values[i + to], high = MathF.Max(a, b);
+            if (!float.IsNegativeInfinity(high)) values[i + to] = high + MathF.Log(1 + MathF.Exp(MathF.Min(a, b) - high));
+            values[i + from] = float.NegativeInfinity;
+        }
     }
 
     // Ketab often reads the printed «هٔ» (he with a small hamza: «رسالهٔ», «ترجمهٔ») as the Arabic

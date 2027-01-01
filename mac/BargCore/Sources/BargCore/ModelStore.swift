@@ -36,6 +36,8 @@ public struct ModelDescriptor: Sendable {
         let path: String
         let size: Int
         let sha256: String
+        /// Where else the packages expect this same file: hard links to it, not downloads.
+        var links: [String] = []
     }
 
     public var downloadSize: Int { files.reduce(0) { $0 + $1.size } }
@@ -62,25 +64,47 @@ public struct ModelDescriptor: Sendable {
         ],
         packages: ["det_main.fp16", "det_print.fp16", "reader.fp16"])
 
-    /// Ketab OCR's own Core ML files, by its author: the v9 line reader, its alphabet, and the line
-    /// detector (PaddleOCR PP-OCRv5 mobile), pinned to one commit. Only these; the repository's other
+    /// Ketab OCR's own Core ML files, by its author: the v11 line reader (one package per line width),
+    /// its alphabet, and the line detector (PaddleOCR PP-OCRv5 mobile), pinned to one commit (the
+    /// repository's tag v1.9.0). Only these; the repository's other
     /// Core ML models (layout, couplets, English, tables) aren't used.
     static let ketab = ModelDescriptor(
-        name: "Ketab OCR v9 (Core ML)", author: "iw4p", licenseName: "Apache 2.0",
+        name: "Ketab OCR v11 (Core ML)", author: "iw4p", licenseName: "Apache 2.0",
         licenseURL: URL(string: "https://www.apache.org/licenses/LICENSE-2.0")!,
-        pageURL: URL(string: "https://huggingface.co/iw4p/ketab-ocr/tree/be242846e44186d500231c10f3ec3f9a5e43c535/coreml")!,
-        downloadBase: URL(string: "https://huggingface.co/iw4p/ketab-ocr/resolve/be242846e44186d500231c10f3ec3f9a5e43c535")!,
-        folder: "Ketab-OCR-CoreML/be24284",
+        pageURL: URL(string: "https://huggingface.co/iw4p/ketab-ocr/tree/8a01638aea58d5775bf60037e722578ec5e67048/coreml")!,
+        downloadBase: URL(string: "https://huggingface.co/iw4p/ketab-ocr/resolve/8a01638aea58d5775bf60037e722578ec5e67048")!,
+        folder: "Ketab-OCR-CoreML/8a01638",
         files: [
-            File(path: "coreml/v9_alphabet.json", size: 1006, sha256: "d85a8bb8b82f64275151d32b412e20b9864cb4e0e8f0495add47e975b01f4939"),
-            File(path: "coreml/v9.mlpackage/Manifest.json", size: 617, sha256: "33937f72d64fb7a3cf2114ac7c6d3eb6bbdc5891568cae7a4697ef64cd1a9d23"),
-            File(path: "coreml/v9.mlpackage/Data/com.apple.CoreML/model.mlmodel", size: 68263, sha256: "385a314d754d182b85f3a22f0fc4e98ee7d82d6e80aecf937921c4c05e85efd8"),
-            File(path: "coreml/v9.mlpackage/Data/com.apple.CoreML/weights/weight.bin", size: 22532032, sha256: "fe423ef55d5dcdd2d45614beb34ac2afef74ba4a39c6c582b4729c79c297ad23"),
+            File(path: "coreml/v11_alphabet.json", size: 1445, sha256: "ed9b5af94c5bbdbc2e2bd11cf8fb9e7adef906693a781b05185e72da00b473b3"),
+            // The eight packages hold the same weights: downloaded once, then linked into the others.
+            File(path: "coreml/v11-fixed/v11-0128.mlpackage/Data/com.apple.CoreML/weights/weight.bin", size: 22603968, sha256: "9d93df1fee56eb19d369d38026d0c73295c72448f8fd0a3d793450517c9f4126",
+                 links: KetabCoreML.readerWidths.dropFirst().map { "\(ketabReaderPackage($0)).mlpackage/Data/com.apple.CoreML/weights/weight.bin" }),
+            File(path: "coreml/v11-fixed/v11-0128.mlpackage/Manifest.json", size: 617, sha256: "6ec0d567597e1e0dfde541e56d7831ea3baa1ac01937b9a95eed76303975a91d"),
+            File(path: "coreml/v11-fixed/v11-0128.mlpackage/Data/com.apple.CoreML/model.mlmodel", size: 67357, sha256: "e795d1aaa94279bf099018eb206f9429ea46ebaec992ccc59b512eec07ae8a83"),
+            File(path: "coreml/v11-fixed/v11-0256.mlpackage/Manifest.json", size: 617, sha256: "d26a52ac3db885a17c9f88d8cfe8ce2c049805403a6db7d840ae9a3b578fe719"),
+            File(path: "coreml/v11-fixed/v11-0256.mlpackage/Data/com.apple.CoreML/model.mlmodel", size: 67361, sha256: "726b8004bfe6988df0daa03b0976ebcd9d4a5a6c81a7aee42023d844802ee8ea"),
+            File(path: "coreml/v11-fixed/v11-0384.mlpackage/Manifest.json", size: 617, sha256: "ce60c6c3dc783551bec4d8c6ccd5979ddc2e14c36806225ad43c52d86d0abcb6"),
+            File(path: "coreml/v11-fixed/v11-0384.mlpackage/Data/com.apple.CoreML/model.mlmodel", size: 67361, sha256: "bab23d4614e18626bba6873692ff4373e939a57a0936d854f0c4935d802b4de6"),
+            File(path: "coreml/v11-fixed/v11-0512.mlpackage/Manifest.json", size: 617, sha256: "4f50a7cd636db29e259c4804db524bab043fe1009aaf303d45f8e4a4facd2f58"),
+            File(path: "coreml/v11-fixed/v11-0512.mlpackage/Data/com.apple.CoreML/model.mlmodel", size: 67567, sha256: "7e01280e7bd42ab57eb87d1486b3c6e2800d5c1200f7e7899edb4fed26bfc461"),
+            File(path: "coreml/v11-fixed/v11-0768.mlpackage/Manifest.json", size: 617, sha256: "ba611f32c7ba5f7c8579b70ec7659c2285f5be2d1da0cfa68c65c8475998d507"),
+            File(path: "coreml/v11-fixed/v11-0768.mlpackage/Data/com.apple.CoreML/model.mlmodel", size: 67567, sha256: "fc7a51d9bd6a1c3969c0d44c4c7c770763e6f796029d1766fd51c3dee90a119f"),
+            File(path: "coreml/v11-fixed/v11-1024.mlpackage/Manifest.json", size: 617, sha256: "b78b026a7ded441b828a2243698a96fd3520fc97c204cb25f884f7a5aa5dcb2c"),
+            File(path: "coreml/v11-fixed/v11-1024.mlpackage/Data/com.apple.CoreML/model.mlmodel", size: 67567, sha256: "0c3fef40f7d33a5bc6cd2222b28ceb9bbb3138931cda110ae06712fda3cffddc"),
+            File(path: "coreml/v11-fixed/v11-1280.mlpackage/Manifest.json", size: 617, sha256: "f596909bff8b4b431f32f73e3239a4f2aa019601a4ed13ba22478b96aa56b266"),
+            File(path: "coreml/v11-fixed/v11-1280.mlpackage/Data/com.apple.CoreML/model.mlmodel", size: 67567, sha256: "8d271f8fc37e4ce8a373b227804eb9035eb318c50ea455d6939937beddf075ac"),
+            File(path: "coreml/v11-fixed/v11-1600.mlpackage/Manifest.json", size: 617, sha256: "37eef76efb01b2a17c967bb7472b4a48cb5df2ee5b69736d2598e2103640b312"),
+            File(path: "coreml/v11-fixed/v11-1600.mlpackage/Data/com.apple.CoreML/model.mlmodel", size: 67567, sha256: "21d530ab2893828f64e87d0c0254605e61d26e72f788a31b9849eb4f48a66ae7"),
             File(path: "coreml/book/lines.mlpackage/Manifest.json", size: 617, sha256: "bd28af5c26183a24891f19b24553903d06aab6449b64485611550d4d70750406"),
             File(path: "coreml/book/lines.mlpackage/Data/com.apple.CoreML/model.mlmodel", size: 124968, sha256: "5fe31ed1921238ee1e1d4c2267d9fb42a11efa0d7b15860db96865e23e9651a0"),
             File(path: "coreml/book/lines.mlpackage/Data/com.apple.CoreML/weights/weight.bin", size: 4693344, sha256: "f5469fd464978f48472cb2de09350431efa32c4441acba9505ad32ece01378cd"),
         ],
-        packages: ["coreml/v9", "coreml/book/lines"])
+        packages: KetabCoreML.readerWidths.map(ketabReaderPackage) + ["coreml/book/lines"])
+
+    /// The reader for lines up to `width` pixels wide, without its extension.
+    static func ketabReaderPackage(_ width: Int) -> String {
+        "coreml/v11-fixed/v11-" + String(format: "%04d", width)
+    }
 }
 
 /// A reading model's files on disk, verified and compiled for Core ML.
@@ -97,8 +121,8 @@ public struct InstalledModels: Sendable {
 
     // Ketab
     var ketabDetector: URL { directory.appending(path: "compiled/coreml/book/lines.mlmodelc") }
-    var ketabReader: URL { directory.appending(path: "compiled/coreml/v9.mlmodelc") }
-    var ketabAlphabet: URL { directory.appending(path: "coreml/v9_alphabet.json") }
+    func ketabReader(width: Int) -> URL { directory.appending(path: "compiled/\(ModelDescriptor.ketabReaderPackage(width)).mlmodelc") }
+    var ketabAlphabet: URL { directory.appending(path: "coreml/v11_alphabet.json") }
 }
 
 /// Installs a reading model into Application Support and checks every file against its SHA-256:
@@ -143,7 +167,8 @@ public struct ModelStore: Sendable {
     /// Checks every file against its checksum and compiles the Core ML packages if needed.
     public func status() async throws -> Status {
         let manager = FileManager.default
-        guard descriptor.files.allSatisfy({ manager.fileExists(atPath: directory.appending(path: $0.path).path) }) else {
+        let paths = descriptor.files.flatMap { [$0.path] + $0.links }
+        guard paths.allSatisfy({ manager.fileExists(atPath: directory.appending(path: $0).path) }) else {
             return .missing
         }
         for file in descriptor.files where try Self.sha256(of: directory.appending(path: file.path)) != file.sha256 {
@@ -178,6 +203,7 @@ public struct ModelStore: Sendable {
             data.append(contentsOf: chunk); hasher.update(data: chunk)
             guard Self.hex(hasher.finalize()) == file.sha256 else { throw Failure.checksum(file.path) }
             try write(data, to: staging.appending(path: file.path))
+            for link in file.links { try self.link(staging.appending(path: file.path), at: staging.appending(path: link)) }
             done += file.size
             progress(Double(done) / Double(descriptor.downloadSize))
         }
@@ -195,12 +221,17 @@ public struct ModelStore: Sendable {
         try data.write(to: destination)
     }
 
+    private func link(_ file: URL, at destination: URL) throws {
+        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.linkItem(at: file, to: destination)
+    }
+
+    /// Moves the new files into place, instead of any revision of this model an earlier Barg downloaded.
     private func finish(_ staging: URL) async throws -> InstalledModels {
-        let manager = FileManager.default
         try await compile(in: staging)
-        if manager.fileExists(atPath: directory.path) { try manager.removeItem(at: directory) }
-        try manager.createDirectory(at: directory.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try manager.moveItem(at: staging, to: directory)
+        try remove()
+        try FileManager.default.createDirectory(at: directory.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: staging, to: directory)
         return InstalledModels(model: model, directory: directory)
     }
 
@@ -209,7 +240,16 @@ public struct ModelStore: Sendable {
         for name in descriptor.packages {
             let compiled = directory.appending(path: "compiled/\(name).mlmodelc")
             guard !manager.fileExists(atPath: compiled.path) else { continue }
-            let temporary = try await MLModel.compileModel(at: directory.appending(path: "\(name).mlpackage"))
+            let package = directory.appending(path: "\(name).mlpackage")
+            let temporary = try await MLModel.compileModel(at: package)
+            // The compiler copies the weights unchanged: use the package's file instead, so they're on
+            // disk once and are the ones checked at every launch.
+            let weights = package.appending(path: "Data/com.apple.CoreML/weights/weight.bin")
+            let copy = temporary.appending(path: "weights/weight.bin")
+            if manager.contentsEqual(atPath: weights.path, andPath: copy.path) {
+                try manager.removeItem(at: copy)
+                try manager.linkItem(at: weights, to: copy)
+            }
             try manager.createDirectory(at: compiled.deletingLastPathComponent(), withIntermediateDirectories: true)
             try manager.moveItem(at: temporary, to: compiled)
         }

@@ -1,25 +1,28 @@
 import CoreML
 import Foundation
 
-/// Ketab OCR's own Core ML files (iw4p, Apache 2.0): the v9 line reader and the PaddleOCR PP-OCRv5
-/// line detector. The reader's alphabet comes from `v9_alphabet.json`, as its model card says: another
+/// Ketab OCR's own Core ML files (iw4p, Apache 2.0): the v11 line reader and the PaddleOCR PP-OCRv5
+/// line detector. The reader's alphabet comes from `v11_alphabet.json`, as its model card says: another
 /// version's alphabet would garble the text without an error.
+///
+/// The reader comes as one package per line width. One package that takes every width, as v9 was, makes
+/// macOS 26 and 27 end the whole app on some Macs (iw4p/ketab-ocr issue 13).
 public final class KetabCoreML: KetabRuntime, @unchecked Sendable {  // MLModel predictions are thread-safe
-    /// The line widths the v9 reader accepts; a line is padded on the right to the next one.
+    /// The reader packages' line widths; a line is padded on the right to the next one.
     static let readerWidths = [128, 256, 384, 512, 768, 1024, 1280, 1600]
 
     public let alphabet: [Unicode.Scalar]
     public let lineHeight = 48
     private let detector: MLModel
-    private let reader: MLModel
+    private let readers: [(width: Int, model: MLModel)]  // narrowest first
 
     /// `units`: the compute units for both networks. Our own conversions crashed in Metal's graph
     /// compiler on macOS 27 on the GPU, and the CPU matches ONNX exactly, so the default is the CPU.
-    public init(detector detectorURL: URL, reader readerURL: URL, alphabet alphabetURL: URL, units: MLComputeUnits = .cpuOnly) throws {
+    public init(detector detectorURL: URL, reader readerURL: (Int) -> URL, alphabet alphabetURL: URL, units: MLComputeUnits = .cpuOnly) throws {
         let configuration = MLModelConfiguration()
         configuration.computeUnits = units
         detector = try MLModel(contentsOf: detectorURL, configuration: configuration)
-        reader = try MLModel(contentsOf: readerURL, configuration: configuration)
+        readers = try Self.readerWidths.map { ($0, try MLModel(contentsOf: readerURL($0), configuration: configuration)) }
         alphabet = try JSONDecoder().decode([String].self, from: Data(contentsOf: alphabetURL)).map { $0.unicodeScalars.first! }
     }
 
@@ -37,8 +40,8 @@ public final class KetabCoreML: KetabRuntime, @unchecked Sendable {  // MLModel 
     }
 
     public func readLine(_ input: [Float], width: Int, inkWidth: Int) throws -> ReaderFrames {
-        // The next width the reader accepts; the widest line (1600 + padding) is cut to 1600.
-        let readerWidth = Self.readerWidths.first { $0 >= width } ?? Self.readerWidths.last!
+        // The narrowest reader the line fits in; the widest line (1600 + padding) is cut to 1600.
+        let (readerWidth, reader) = readers.first { $0.width >= width } ?? readers.last!
         let image = try MLMultiArray(shape: [1, 1, NSNumber(value: lineHeight), NSNumber(value: readerWidth)], dataType: .float32)
         image.withUnsafeMutableBufferPointer(ofType: Float.self) { buffer, strides in
             for y in 0..<lineHeight {

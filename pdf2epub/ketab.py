@@ -28,9 +28,9 @@ from .bidi import logical_from_visual, visual_label
 ROOT = Path(__file__).resolve().parent.parent
 MODEL_DIR = ROOT / "models" / "ketab-ocr"
 REPOSITORY = "iw4p/ketab-ocr"
-REVISION = "c57c0b1cb1638d8e19448095d53aa41e377da4e8"
+REVISION = "8a01638aea58d5775bf60037e722578ec5e67048"  # tag v1.9.0
 FILES = {  # path in the repository -> SHA-256
-    "models/v9.onnx": "7c40152be091cc055e9c01dbf24eefb0fc5444da3c31b6778a3c23bb91c6539c",
+    "models/v11.onnx": "6812ad819f81d79323ac140baa75259127499a076d0e6686f197bd48a3d100f0",
     "book/lines.onnx": "6e58ad7b36ebe196f8dfabc26bb5a47e2dde247d8aba0c084149a00ef67af85e",
 }
 
@@ -49,6 +49,11 @@ PAD_RIGHT = 16        # blank columns after each line, as the model saw in train
 BATCH_PIXELS = 0  # one line per run: Ketab reads a line slightly differently depending on what shares its batch
 CROP_TOP = 0.0
 DIGITS = set("۰۱۲۳۴۵۶۷۸۹0123456789")
+# Symbols that aren't text for us, and what their probability counts as (None: nothing, CTC's blank).
+# v11 writes U+E0F1 before a raised note number, which its author says must be taken out, and «ي»
+# where the page prints two dots under a final ye, which Persian text spells «ی». Folding them in
+# the reader's output keeps decoding, note numbers and the spelling check's scores in step.
+FOLDS = {"\ue0f1": None, "ي": "ی"}
 CROP_X, CROP_Y = 0.3, 0.0  # margins around a line box, in line heights; none above or below: the boxes already reach past the text, and more picks up strokes of the neighbouring lines
 
 
@@ -140,11 +145,12 @@ class Reader:
     spelling check (the same interface as Bina's reader there)."""
 
     def __init__(self, model_dir: Path):
-        self.session = _session(model_dir / "models/v9.onnx")
+        self.session = _session(model_dir / "models/v11.onnx")
         meta = self.session.get_modelmeta().custom_metadata_map
         self.alphabet = json.loads(meta["alphabet"])
         self.ids = {c: i + 1 for i, c in enumerate(self.alphabet)}
         self.line_height = int(meta.get("line_height", 48))
+        self.folds = [(self.ids[c], self.ids.get(to, 0)) for c, to in FOLDS.items() if c in self.ids]
 
     def read(self, gray: np.ndarray, boxes) -> list[tuple[str, float]]:
         """[(logical text, confidence)] for each box, confidence = mean peak probability per letter."""
@@ -226,6 +232,9 @@ class Reader:
             x[row, 0, :, :inputs[i].shape[1]] = inputs[i]
         widths = np.array([inputs[i].shape[1] for i in batch], np.int64)
         lp, lengths = self.session.run(None, {"image": x, "widths": widths})
+        for symbol, to in self.folds:
+            lp[..., to] = np.logaddexp(lp[..., to], lp[..., symbol])
+            lp[..., symbol] = -np.inf
         return [lp[row, :lengths[row]] for row in range(len(batch))]
 
     def _decode(self, lp: np.ndarray) -> tuple[str, float]:

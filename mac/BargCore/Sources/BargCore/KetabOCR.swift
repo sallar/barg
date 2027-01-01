@@ -23,13 +23,23 @@ public protocol KetabRuntime: Sendable {
 public struct ReaderFrames: Sendable {
     public let frames: Int
     public let classes: Int
-    public let values: [Float]
+    public private(set) var values: [Float]
 
     public init(frames: Int, classes: Int, values: [Float]) {
         (self.frames, self.classes, self.values) = (frames, classes, values)
     }
 
     subscript(t: Int, k: Int) -> Float { values[t * classes + k] }
+
+    /// Counts class `from` as class `to`: its probability is added there, and it is never read itself.
+    mutating func fold(_ from: Int, into to: Int) {
+        for t in 0..<frames {
+            let a = self[t, from], b = self[t, to]
+            let high = max(a, b)
+            if high > -.infinity { values[t * classes + to] = high + log1p(exp(min(a, b) - high)) }
+            values[t * classes + from] = -.infinity
+        }
+    }
 
     func best(_ t: Int) -> (k: Int, logProbability: Float) {
         var best = 0, value = self[t, 0]
@@ -53,6 +63,11 @@ struct KetabPages: LineScoring {
     static let cropX = 0.3                // margins around a line box, in line heights; none above or below
     static let markTop = 0.15             // room above a line when reading its raised note numbers
     static let minimumConfidence = 0.5
+    /// Symbols that aren't text for us, and what their probability counts as (nil: nothing, CTC's blank).
+    /// v11 writes U+E0F1 before a raised note number, which its author says must be taken out, and «ي»
+    /// where the page prints two dots under a final ye, which Persian text spells «ی». Folding them in
+    /// the reader's output keeps decoding, note numbers and the spelling check's scores in step.
+    static let folds: [(symbol: Unicode.Scalar, to: Unicode.Scalar?)] = [("\u{E0F1}", nil), ("\u{064A}", "\u{06CC}")]
     static let digits = Set("۰۱۲۳۴۵۶۷۸۹0123456789".unicodeScalars)
 
     let runtime: any KetabRuntime
@@ -216,7 +231,11 @@ struct KetabPages: LineScoring {
         for y in 0..<lineHeight {
             for x in 0..<line.width { input[y * width + x] = line.pixels[y * line.width + x] }
         }
-        return try runtime.readLine(input, width: width, inkWidth: line.width)
+        var frames = try runtime.readLine(input, width: width, inkWidth: line.width)
+        for (symbol, to) in Self.folds {
+            if let from = ids[symbol] { frames.fold(from, into: to.flatMap { ids[$0] } ?? 0) }
+        }
+        return frames
     }
 
     /// The symbols greedy CTC keeps, with each one's frame.

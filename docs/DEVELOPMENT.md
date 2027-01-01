@@ -278,7 +278,7 @@ PDF).
   Windows 11 ARM64 so far, with x64 running under emulation there.
 - **Models:** the ONNX version of Bina 0.4 Microscopy from the author's main
   repository, pinned to commit `af1c776` (47 MB, including the optional 8-bit
-  reader), and Ketab OCR (iw4p/ketab-ocr, Apache-2.0, pinned to `c57c0b1`, reader v9,
+  reader), and Ketab OCR (iw4p/ketab-ocr, Apache-2.0, pinned to `8a01638`, reader v11,
   28 MB). Neither needs the other's files.
 - **First run:** the setup page shows both models as equal, selectable cards
   (side by side, stacked in a narrow window): name, a one-line summary and
@@ -525,7 +525,7 @@ same for both.
 | Licence | CC BY-NC 4.0 (non-commercial) | Apache-2.0 |
 | Lines found by | Bina's two detectors and router | PaddleOCR PP-OCRv5 detector, as exported by Ketab |
 | Lines read by | Bina's CTC reader, 64 px | Ketab's CTC reader, 48 px, one line per run |
-| Download | 20–47 MB | 28 MB (`models/v9.onnx`, `book/lines.onnx`, commit `c57c0b1`) |
+| Download | 20–47 MB | 28 MB (`models/v11.onnx`, `book/lines.onnx`, commit `8a01638`) |
 | Code | the model's own `microscopy.py` (prototype) | `pdf2epub/ketab.py`, `reading_order` in `ocr.py` |
 | Windows | `PageRecognizer.cs`, `LineReader.cs` | `KetabRecognizer.cs`, `KetabReader.cs` (with `KetabLines`) |
 
@@ -542,6 +542,12 @@ Ketab-specific steps, each measured on real books:
   before a half-space).
 - **One line per run:** Ketab's reading of a line changes slightly with what
   shares its batch, so each line is read alone and every port gets the same text.
+- **Symbols that aren't text:** v11 writes U+E0F1 before a raised note number,
+  which its author says to take out, and «ي» for a final ye printed with two
+  dots, which Persian text spells «ی». Each port adds the first one's probability
+  to CTC's blank and the second's to «ی» in the reader's output (`FOLDS`), so
+  decoding, note placement and the spelling check's scores stay in step. The
+  U+E0F1 marker isn't used to find notes yet.
 - **Note markers:** Ketab usually reads a raised note number itself, glued to
   its word. Where it doesn't, the number is found on the image
   (`marks.find_superscripts`), read again with 0.15 line heights of room above
@@ -558,20 +564,23 @@ boxes grow with tall letters), and by a note that starts mid-line
 Ketab's bidi step writes a footnote that starts with a Latin word as
 «Euclid .۴ از…»; `ketab.tidy` puts the number first («۴. Euclid از…»).
 
-Measured 2026-12-09 with Ketab's reader v9 (relaxed character error rate;
+Measured 2027-01-01 with Ketab's reader v11, Bina on 2026-12-09 (relaxed character error rate;
 hand-checked pages in `eval/gold`, not in the repository):
 
 | | Bina | Ketab |
 |---|---:|---:|
-| Two hand-checked real book pages | 0.88% | 0.37% |
-| `scanned.pdf` / `scanned-hard.pdf` | 0.05% / 0.90% | 0.00% / 0.20% |
-| Footnotes found / linked, two real books | 98/56, 66/32 | 114/100, 71/64 |
-| 345-page typewriter book, time | 184 s | 127 s |
+| Two hand-checked real book pages | 0.88% | 0.14% |
+| `scanned.pdf` / `scanned-hard.pdf` | 0.05% / 0.90% | 0.00% / 0.00% |
+| Footnotes found / linked, two real books | 98/56, 66/32 | 120/98, 86/85 |
+| 345-page typewriter book, time | 184 s | 127 s (v9) |
 
 The first two rows are in-sample: Ketab's crop and «هٔ» rule were tuned on
 those pages and fixtures. The blind comparisons and link samples below were made
-with reader v7, which v9 replaced the same day: on the rows above, v7 scored
-0.42%, 0.00% / 0.25% and found / linked 117/109 and 77/68 footnotes. Two
+with reader v7. On the rows above, v7 scored 0.42%, 0.00% / 0.25% and found /
+linked 117/109 and 77/68 footnotes; v9 scored 0.37%, 0.00% / 0.20% and 114/100
+and 72/65. v11 links other notes than v9 in the first book (14 lost, 12 gained),
+mostly where the line's crop cuts the raised number; more room above helps that
+book and costs the second one and the hand-checked pages, so the crop stayed. Two
 blind comparisons of lines where the readers disagree, judged against the page without knowing which reader wrote which:
 40 lines of the raw readers on the two real books favoured Ketab 21 to 2; 24
 lines of the final output (spelling check on) on pages not used for tuning
@@ -591,16 +600,22 @@ choose between the two models before anything is downloaded. Bina is
 preselected. Each model has its own licence and install.
 
 Ketab runs on **Core ML, on the CPU**, from its author's own Core ML files:
-- `coreml/v9.mlpackage` (the reader) and `coreml/v9_alphabet.json`;
+- the eight `coreml/v11-fixed/v11-*.mlpackage` packages (the reader, one per line width) and `coreml/v11_alphabet.json`;
 - `coreml/book/lines.mlpackage` (the detector).
 
-They are pinned to commit `be24284` of `iw4p/ketab-ocr`, 27.4 MB. The reader
-takes one of eight fixed widths (128 to 1600 px), so `KetabCoreML` pads each
-line on the right to the next width. Like the prototype with the ONNX reader,
+They are pinned to commit `8a01638` of `iw4p/ketab-ocr`, 28 MB. The reader
+comes as one package per width (128 to 1600 px), so `KetabCoreML` loads all
+eight and pads each line on the right to the next width. The author replaced the
+single package that took several widths because it can make macOS 26 and 27 end
+the whole app on some Macs. The eight weights files are identical, so
+`ModelStore` downloads one and hard-links the others to it, in the compiled models too. Like the prototype with the ONNX reader,
 it passes the line's own width (before the 16 blank columns) as `widths`, and
-decodes only the frames over the line. The prototype runs the same v9 reader
-from `models/v9.onnx` (commit `c57c0b1`), and the shared Ketab fixtures are
-v9.
+decodes only the frames over the line. The prototype runs the same v11 reader
+from `models/v11.onnx`, and the shared Ketab fixtures are v11.
+
+Installing a model deletes its older revisions, on both platforms. A new pin means
+that people who use that model see the first-run screen once after the update, and
+download it again.
 
 Everything around the networks is `KetabOCR.swift`, behind a `KetabRuntime`
 protocol.
@@ -624,6 +639,17 @@ Both gave the same text. Bina on the same book: 11.0 s, 0.61 GB.
 - `scanned-hard.pdf`: 0.04% strict CER (prototype 0.19%).
 - The gold pages: 0.51% relaxed body CER and 2.80% notes (prototype 0.42% and
   3.74%).
+
+**With the author's v11 files, against the prototype's v11 (2027-01-01):**
+- 20 real-book and fixture pages, same images: 443 of 450 lines identical, 0.028%
+  of characters differ.
+- `scanned-hard.pdf` through Barg's own rendering: 0.00%.
+- The gold pages: 0.77% strict / 0.19% relaxed body CER, 0.00% notes (prototype
+  0.73% / 0.14% / 0.00%; Barg with v9 1.06% / 0.42% / 2.80%).
+- 345-page book: 18.1 s OCR, about as fast as v9 (18.4 s then; 25.7 s in one run
+  the same day), and 1.35 GB at peak (v9 1.08 GB).
+- Run on macOS 27.2 only, not on 15 or 26. The packages have the same Core ML
+  specification version as v9's (7, macOS 13).
 
 **With the author's v9 files, against the prototype's v9:**
 - `scanned-hard.pdf` on PDFium's page images: identical to the shared oracle

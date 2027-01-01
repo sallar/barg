@@ -30,6 +30,16 @@ struct KetabTests {
         for c in KetabVectors.shared.tidy { #expect(KetabText.tidy(c.text) == c.tidy, "\(c.text)") }
     }
 
+    @Test("A symbol that isn't text gives its probability to the class it counts as")
+    func folds() {
+        // Two frames of three classes; the second has neither class 2 nor the blank.
+        var frames = ReaderFrames(frames: 2, classes: 3, values: [log(0.3), log(0.2), log(0.5), -.infinity, 0, -.infinity])
+        frames.fold(2, into: 0)
+        #expect(abs(exp(frames.values[0]) - 0.8) < 1e-6)
+        #expect(abs(exp(frames.values[1]) - 0.2) < 1e-6)
+        #expect(Array(frames.values[2...]) == [-.infinity, -.infinity, 0, -.infinity])
+    }
+
     @Test("Boxes are ordered right to left by columns, then rows")
     func readingOrder() {
         for c in KetabVectors.shared.readingOrder {
