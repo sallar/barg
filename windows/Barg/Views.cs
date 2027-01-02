@@ -46,6 +46,17 @@ static class Ui
     /// The main action takes the keyboard focus, so Enter does it (Windows has no default button outside dialogs).
     public static void FocusWhenLoaded(Control control) => control.Loaded += (_, _) => control.Focus(FocusState.Programmatic);
 
+    /// The PDF's name over its progress.
+    public static TextBlock FileTitle(string pdf) => new()
+    {
+        Text = System.IO.Path.GetFileNameWithoutExtension(pdf),
+        Style = Styles.Get("SubtitleTextBlockStyle"),
+        TextAlignment = TextAlignment.Center,
+        TextWrapping = TextWrapping.Wrap,
+        MaxLines = 2,
+        MaxWidth = 400,
+    };
+
     /// A centred column that scrolls only when the window is too short for it.
     public static ScrollViewer Column(params UIElement[] children)
     {
@@ -81,11 +92,11 @@ sealed partial class DropWell : Grid
             Children =
             {
                 new FontIcon { Glyph = "", FontSize = 12, Style = Styles.Get("SecondaryIcon") },
-                new TextBlock { Text = "Books are converted on this PC and never uploaded.", Style = Styles.Get("SecondaryCaption") },
+                new TextBlock { Text = "Books are converted on this PC. Nothing is uploaded unless you choose Fix with AI.", Style = Styles.Get("SecondaryCaption") },
             },
         };
         Grid.SetRow(footer, 1);
-        prompt.Padding = new Thickness(24);
+        prompt.Padding = new Thickness(24, 16, 24, 8);
         Children.Add(outline);
         Children.Add(new ScrollViewer { Content = prompt, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalContentAlignment = VerticalAlignment.Center });
         Children.Add(footer);
@@ -96,6 +107,101 @@ sealed partial class DropWell : Grid
     public UIElement Prompt { set => prompt.Content = value; }
 
     public bool Targeted { set => outline.Style = Styles.Get(value ? "DropWellTargeted" : "DropWell"); }
+}
+
+/// The empty window: the drop well, and below it the books whose AI changes can still be reviewed.
+sealed partial class IdleView : Grid
+{
+    const double RowHeight = 56;
+    /// Below this height, two and a half rows would push the button out of the drop well.
+    const double RoomyHeight = 520;
+
+    readonly Action<SavedReview.Summary> resume, remove;
+    readonly StackPanel rows = new();
+    readonly ScrollViewer list;
+    readonly StackPanel section;
+    IReadOnlyList<SavedReview.Summary> shown = [];
+
+    public DropWell Well { get; }
+
+    public IdleView(UIElement prompt, Action<SavedReview.Summary> resume, Action<SavedReview.Summary> remove)
+    {
+        (this.resume, this.remove) = (resume, remove);
+        RowDefinitions.Add(new RowDefinition());
+        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Well = new DropWell(prompt, targeted: false);
+        list = new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var title = new TextBlock { Text = "AI Reviews", Style = Styles.Get("BodyStrongTextBlockStyle") };
+        AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
+        section = new StackPanel
+        {
+            Spacing = 8,
+            Margin = new Thickness(24, 0, 24, 24),
+            Visibility = Visibility.Collapsed,
+            Children = { title, new Border { Style = Styles.Get("Card"), Padding = new Thickness(0), Child = list } },
+        };
+        Grid.SetRow(section, 1);
+        Children.Add(Well);
+        Children.Add(section);
+        SizeChanged += (_, _) => FitList();
+    }
+
+    void FitList()
+    {
+        int rowsShown = ActualHeight < RoomyHeight ? 1 : 2;
+        // Half a row more shows that the list goes on.
+        list.MaxHeight = shown.Count > rowsShown ? RowHeight * (rowsShown + 0.5) : double.PositiveInfinity;
+    }
+
+    public void Update(IReadOnlyList<SavedReview.Summary> reviews)
+    {
+        if (ReferenceEquals(reviews, shown)) return;
+        shown = reviews;
+        rows.Children.Clear();
+        foreach (var review in reviews)
+        {
+            if (rows.Children.Count > 0) rows.Children.Add(new Border { Style = Styles.Get("Divider") });
+            rows.Children.Add(Row(review));
+        }
+        FitList();
+        section.Visibility = reviews.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    Grid Row(SavedReview.Summary review)
+    {
+        string status = $"{FixingView.Count(review.Fixes, "fix", "fixes")}, {FixingView.Count(review.Suggestions, "suggestion", "suggestions")}";
+        if (review.Unchecked > 0) status += $". {review.Unchecked:N0} of {review.PageCount:N0} pages aren’t checked yet.";
+        var go = new Button { Content = "Continue", VerticalAlignment = VerticalAlignment.Center };
+        go.Click += (_, _) => resume(review);
+        AutomationProperties.SetName(go, $"Continue the review of {review.Title}");
+        var bin = new Button { Content = new FontIcon { Glyph = "\uE74D", FontSize = 16 }, Style = Styles.Get("TitleBarButton"), VerticalAlignment = VerticalAlignment.Center };
+        bin.Click += (_, _) => remove(review);
+        AutomationProperties.SetName(bin, $"Remove the review of {review.Title}");
+        ToolTipService.SetToolTip(bin, "Remove this review. The EPUB stays.");
+        Grid.SetColumn(go, 1);
+        Grid.SetColumn(bin, 2);
+        return new Grid
+        {
+            Height = RowHeight,
+            Padding = new Thickness(16, 0, 8, 0),
+            ColumnSpacing = 8,
+            ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition { Width = GridLength.Auto } },
+            Children =
+            {
+                new StackPanel
+                {
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children =
+                    {
+                        new TextBlock { Text = review.Title, FontFamily = Ui.PersianFont, TextTrimming = TextTrimming.CharacterEllipsis },
+                        new TextBlock { Text = status, Style = Styles.Get("SecondaryCaption"), TextTrimming = TextTrimming.CharacterEllipsis },
+                    },
+                },
+                go,
+                bin,
+            },
+        };
+    }
 }
 
 /// The PDF's first page as a book cover; a document icon while it renders or if it can't be read.
@@ -191,7 +297,7 @@ sealed partial class SetupView : Grid
         {
             VerticalAlignment = VerticalAlignment.Center,
             Spacing = 4,
-            Children = { title, Ui.Text("Barg reads your Persian books with an OCR model that runs on this PC. Models aren’t part of the app: choose one and Barg downloads it once. Your books are never uploaded.", "SecondaryBody") },
+            Children = { title, Ui.Text("Barg reads your Persian books with an OCR model that runs on this PC. Models aren’t part of the app: choose one and Barg downloads it once. Your books stay on this PC unless you choose to fix them with AI.", "SecondaryBody") },
         };
         Grid.SetColumn(intro, 1);
         var welcome = new Grid
@@ -498,15 +604,7 @@ sealed partial class RunningView : Grid
         cancelButton.KeyboardAccelerators.Add(new KeyboardAccelerator { Key = VirtualKey.Escape });
         Children.Add(Ui.Column(
             new Cover(run.Pdf, 150),
-            new TextBlock
-            {
-                Text = System.IO.Path.GetFileNameWithoutExtension(run.Pdf),
-                Style = Styles.Get("SubtitleTextBlockStyle"),
-                TextAlignment = TextAlignment.Center,
-                TextWrapping = TextWrapping.Wrap,
-                MaxLines = 2,
-                MaxWidth = 400,
-            },
+            Ui.FileTitle(run.Pdf),
             new Border { Style = Styles.Get("Card"), Child = steps, Width = 400 },
             cancelButton));
     }
@@ -537,7 +635,7 @@ sealed partial class RunningView : Grid
 sealed partial class ResultView : Grid
 {
     public ResultView(Conversion.Phase.Finished finished, Action<string> open, Action<string> showInExplorer,
-                      Action<Conversion.Phase.Finished> saveAs, Action convertAnother)
+                      Action<Conversion.Phase.Finished> saveAs, Action fixWithAI, bool hasFixes, Action convertAnother)
     {
         var result = finished.Result;
         ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(320) });
@@ -596,6 +694,9 @@ sealed partial class ResultView : Grid
         var save = new Button { Content = "Save As…", HorizontalAlignment = HorizontalAlignment.Stretch };
         save.Click += (_, _) => saveAs(finished);
         ToolTipService.SetToolTip(save, "Save the book as plain text or Markdown too.");
+        var fix = new Button { Content = hasFixes ? "Review AI Fixes…" : "Fix with AI…", HorizontalAlignment = HorizontalAlignment.Stretch };
+        fix.Click += (_, _) => fixWithAI();
+        ToolTipService.SetToolTip(fix, "Correct misread words with an AI service you choose.");
         var another = new Button { Content = "Convert Another…", HorizontalAlignment = HorizontalAlignment.Stretch };
         another.Click += (_, _) => convertAnother();
         // One button a row: side by side, "Convert Another…" was cut off in 272 px. The cover is
@@ -609,12 +710,13 @@ sealed partial class ResultView : Grid
                 openButton,
                 explorer,
                 save,
+                fix,
                 another,
                 new TextBlock { Text = $"Converted in {Ui.Duration(finished.Duration)}", Style = Styles.Get("SecondaryCaption"), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) },
             },
         };
 
-        Children.Add(Ui.Column(new Cover(finished.Pdf, 140), new StackPanel { Spacing = 6, Children = { title, saved } }, stats, actions));
+        Children.Add(Ui.Column(new Cover(finished.Pdf, 100), new StackPanel { Spacing = 6, Children = { title, saved } }, stats, actions));
         var contents = Contents(result.Blocks);
         Grid.SetColumn(contents, 1);
         Children.Add(contents);

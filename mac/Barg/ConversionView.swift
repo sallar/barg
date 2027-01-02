@@ -5,19 +5,28 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ConversionView: View {
-    let conversion: Conversion
+    @Bindable var conversion: Conversion
+    let ai: AISetup
     let choosePDF: () -> Void
     let convert: (URL) -> Void
     @State private var isTargeted = false
+    @State private var preparing: Preparing?
+    @State private var removing: SavedReview.Summary?
     @Environment(\.motion) private var motion
 
-    private enum Screen { case idle, running, finished, failed }
+    private struct Preparing: Identifiable {
+        let book: FixableBook
+        let isRest: Bool
+        let id = UUID()
+    }
+
+    private enum Screen { case idle, running, finished, fixing, reviewing, failed }
 
     private var screen: Screen {
         switch conversion.phase {
         case .idle: .idle
         case .running: .running
-        case .finished: .finished
+        case .finished: conversion.fixRun != nil ? .fixing : conversion.isReviewingFixes ? .reviewing : .finished
         case .failed: .failed
         }
     }
@@ -44,19 +53,57 @@ struct ConversionView: View {
             }
         }
         .animation(motion.animation, value: isTargeted)
+        .sheet(item: $preparing) { fix in
+            FixSheet(setup: ai, book: fix.book, isRest: fix.isRest, replacesFixes: conversion.fixes != nil && !fix.isRest) {
+                conversion.fix(with: $0, onlyUnchecked: fix.isRest)
+            }
+        }
+        .alert("Continue the Review of “\(conversion.reopened?.review.title ?? "")”?",
+               isPresented: Binding { conversion.reopened != nil } set: { if !$0 { conversion.reopened = nil } }, presenting: conversion.reopened) { book in
+            Button("Continue Review") { conversion.resume(book.review, pdf: book.pdf) }
+                .keyboardShortcut(.defaultAction)
+            Button("Convert Again") { conversion.convert(book.pdf, models: book.models, checkSpelling: book.checkSpelling) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("You’ve fixed this book with AI before. Barg saved the changes, so you don’t have to pay for them again.")
+        }
+        .alert("Remove the Review of “\(removing?.title ?? "")”?",
+               isPresented: Binding { removing != nil } set: { if !$0 { removing = nil } }, presenting: removing) { review in
+            Button("Remove", role: .destructive) { conversion.remove(review) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("This can’t be undone. The EPUB stays as it is, but to review its changes you’d have to pay for a new run.")
+        }
+        .alert("Fix with AI", isPresented: Binding { conversion.fixFailure != nil } set: { if !$0 { conversion.fixFailure = nil } }) {
+        } message: {
+            Text(conversion.fixFailure ?? "")
+        }
     }
 
     @ViewBuilder
     private var content: some View {
         switch conversion.phase {
         case .idle:
-            DropWell(isTargeted: isTargeted) {
-                if isTargeted { dropPrompt } else { emptyPrompt }
+            VStack(spacing: 0) {
+                DropWell(isTargeted: isTargeted) {
+                    if isTargeted { dropPrompt } else { emptyPrompt }
+                }
+                if !conversion.reviews.isEmpty {
+                    SavedReviewsView(reviews: conversion.reviews, resume: { conversion.resume($0) }) { removing = $0 }
+                }
             }
         case .running(let run):
             RunningView(run: run, cancel: conversion.cancel)
         case .finished(let result, let pdf, let seconds):
-            ResultView(result: result, pdf: pdf, seconds: seconds, convertAnother: choosePDF)
+            if let run = conversion.fixRun {
+                FixingView(run: run, pdf: pdf, cancel: conversion.cancel)
+            } else if conversion.isReviewingFixes, let fixes = conversion.fixes {
+                FixReviewView(conversion: conversion, fixes: fixes, prepareFix: prepareFix)
+            } else {
+                ResultView(result: result, pdf: pdf, seconds: seconds, hasFixes: conversion.fixes != nil, savedResult: conversion.savedResult,
+                           fixWithAI: { if conversion.fixes == nil { prepareFix(isRest: false) } else { conversion.isReviewingFixes = true } },
+                           convertAnother: choosePDF)
+            }
         case .failed(let pdf, let message):
             DropWell(isTargeted: false) {
                 ContentUnavailableView {
@@ -73,6 +120,14 @@ struct ConversionView: View {
                 }
                 .controlSize(.large)
             }
+        }
+    }
+
+    private func prepareFix(isRest: Bool) {
+        if let book = conversion.fixableBook(onlyUnchecked: isRest) {
+            preparing = Preparing(book: book, isRest: isRest)
+        } else {
+            conversion.fixFailure = "The reading model that read this book isn’t on this Mac any more. Choose it in Settings and download it, then try again."
         }
     }
 
@@ -127,12 +182,71 @@ private struct DropWell<Content: View>: View {
                                    style: StrokeStyle(lineWidth: isTargeted ? 2 : 1.5, dash: isTargeted ? [] : [6, 5]))
             }
             .safeAreaInset(edge: .bottom) {
-                Label("Books are converted on this Mac and never uploaded.", systemImage: "lock")
+                Label("Books are converted on this Mac. Nothing is uploaded unless you choose Fix with AI.", systemImage: "lock")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .padding(.bottom)
             }
             .scenePadding()
+    }
+}
+
+// MARK: - Saved reviews
+
+/// The books whose AI changes can still be reviewed, below the drop well.
+private struct SavedReviewsView: View {
+    let reviews: [SavedReview.Summary]
+    let resume: (SavedReview.Summary) -> Void
+    let remove: (SavedReview.Summary) -> Void
+    private static let rowHeight = 52.0, rowsShown = 2
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("AI Reviews")
+                .font(.headline)
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(reviews) { review in
+                        row(review)
+                            .frame(height: Self.rowHeight)
+                            .overlay(alignment: .top) { if review.id != reviews.first?.id { Divider() } }
+                    }
+                }
+                .padding(.horizontal, 12)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            // Half a row more shows that the list goes on.
+            .frame(height: Self.rowHeight * (reviews.count > Self.rowsShown ? Double(Self.rowsShown) + 0.5 : Double(reviews.count)))
+            .background(.background.secondary, in: .rect(cornerRadius: 10))
+        }
+        .scenePadding([.horizontal, .bottom])
+    }
+
+    private func row(_ review: SavedReview.Summary) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(review.title)
+                    .lineLimit(1)
+                Text(status(review))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 12)
+            Button("Continue") { resume(review) }
+                .accessibilityLabel("Continue the review of \(review.title)")
+            Button("Remove", systemImage: "trash") { remove(review) }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .help("Remove this review. The EPUB stays.")
+                .accessibilityLabel("Remove the review of \(review.title)")
+        }
+    }
+
+    private func status(_ review: SavedReview.Summary) -> LocalizedStringKey {
+        let changes: LocalizedStringKey = "^[\(review.fixes) fix](inflect: true), ^[\(review.suggestions) suggestion](inflect: true)"
+        return review.unchecked == 0 ? changes : "\(Text(changes)). \(review.unchecked) of \(review.pageCount) pages aren’t checked yet."
     }
 }
 
@@ -267,16 +381,20 @@ private struct RunningView: View {
         }
     }
 
-    /// Time left in this stage, from its pace so far. Hidden until there's enough to go on.
     private func remaining(_ done: Int, _ count: Int) -> LocalizedStringKey? {
-        let elapsed = Date().timeIntervalSince(run.stageStarted)
-        guard done >= 3, elapsed >= 2, done < count else { return nil }
-        let seconds = elapsed / Double(done) * Double(count - done)
-        if seconds < 5 { return "Almost done" }
-        // Steps of five seconds, so the estimate doesn't flicker with every page.
-        let rounded = Duration.seconds((seconds / 5).rounded(.up) * 5)
-        return "About \(rounded.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide, maximumUnitCount: 1))) left"
+        timeLeft(done, of: count, since: run.stageStarted)
     }
+}
+
+/// Time left, from the pace so far. Hidden until there's enough to go on.
+func timeLeft(_ done: Int, of count: Int, since start: Date) -> LocalizedStringKey? {
+    let elapsed = Date().timeIntervalSince(start)
+    guard done >= 3, elapsed >= 2, done < count else { return nil }
+    let seconds = elapsed / Double(done) * Double(count - done)
+    if seconds < 5 { return "Almost done" }
+    // Steps of five seconds, so the estimate doesn't flicker with every page.
+    let rounded = Duration.seconds((seconds / 5).rounded(.up) * 5)
+    return "About \(rounded.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide, maximumUnitCount: 1))) left"
 }
 
 // MARK: - Result
@@ -285,6 +403,9 @@ private struct ResultView: View {
     let result: ConversionResult
     let pdf: URL
     let seconds: Double
+    let hasFixes: Bool
+    let savedResult: () async -> ConversionResult?
+    let fixWithAI: () -> Void
     let convertAnother: () -> Void
     @State private var saveFailure: SaveFailure?
     private static let formatNames = FormatNames()  // the panel doesn't keep its delegate
@@ -297,7 +418,7 @@ private struct ResultView: View {
     var body: some View {
         HStack(spacing: 0) {
             CenteredColumn {
-                BookCover(pdf: pdf, height: 180)
+                BookCover(pdf: pdf, height: 150)
                 VStack(spacing: 6) {
                     Text(result.title)
                         .font(.title2.bold())
@@ -351,7 +472,12 @@ private struct ResultView: View {
 
     private var actions: some View {
         VStack(spacing: 10) {
-            Button(action: openInBooks) {
+            Button {
+                Task {
+                    _ = await savedResult()
+                    openInBooks()
+                }
+            } label: {
                 Label("Open in Books", systemImage: "book")
                     .frame(maxWidth: .infinity)
             }
@@ -369,6 +495,11 @@ private struct ResultView: View {
                 .help("Save the book as plain text or Markdown too.")
             }
             .glassButtonStyle()
+            Button(action: fixWithAI) {
+                Label(hasFixes ? "Review AI Fixes…" : "Fix with AI…", systemImage: "sparkles").frame(maxWidth: .infinity)
+            }
+            .glassButtonStyle()
+            .help("Correct misread words with an AI service you choose.")
             Button(action: convertAnother) {
                 Text("Convert Another…").frame(maxWidth: .infinity)
             }
@@ -423,10 +554,13 @@ private struct ResultView: View {
         panel.directoryURL = pdf.deletingLastPathComponent()
         panel.nameFieldStringValue = pdf.deletingPathExtension().lastPathComponent + ".txt"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            try result.write(TextFormat(for: url), to: url)
-        } catch {
-            saveFailure = SaveFailure(name: url.lastPathComponent, message: error.localizedDescription)
+        Task {
+            do {
+                guard let result = await savedResult() else { return }
+                try result.write(TextFormat(for: url), to: url)
+            } catch {
+                saveFailure = SaveFailure(name: url.lastPathComponent, message: error.localizedDescription)
+            }
         }
     }
 
@@ -455,7 +589,7 @@ private final class FormatNames: NSObject, NSOpenSavePanelDelegate {
 // MARK: - Shared pieces
 
 /// A centred column that scrolls only when the window is too short for it.
-private struct CenteredColumn<Content: View>: View {
+struct CenteredColumn<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -472,7 +606,7 @@ private struct CenteredColumn<Content: View>: View {
 }
 
 /// The PDF's first page, drawn like a book cover; the file's icon until the thumbnail is ready.
-private struct BookCover: View {
+struct BookCover: View {
     let pdf: URL
     let height: CGFloat
     @State private var cover: NSImage?

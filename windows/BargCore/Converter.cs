@@ -45,6 +45,14 @@ public sealed record ConversionResult(string Output, string Title, List<OcrPage>
             return Blocks.Count(b => b.Kind == BlockKind.Note && linked.Contains(b.Note));
         }
     }
+
+    /// The same book with other text in its pages: lays it out again and replaces the EPUB.
+    public ConversionResult ReplacingText(List<OcrPage> pages, string pdf, string author = "")
+    {
+        using var source = new PdfSource(pdf);
+        var (blocks, title) = Converter.WriteBook(pages, Output, Path.GetFileNameWithoutExtension(pdf), author, source.Png(0, new ConversionOptions().CoverDpi));
+        return this with { Title = title, Pages = pages, Blocks = blocks };
+    }
 }
 
 /// PDF → OCR → junk filter → note markers → Latin lines → spelling check → layout → EPUB.
@@ -92,6 +100,17 @@ public sealed class Converter : IDisposable
         var (blocks, title) = WriteBook(pages, output, Path.GetFileNameWithoutExtension(pdf), options.Author,
                                         source.Png(0, options.CoverDpi));
         return new ConversionResult(output, title, pages, blocks, cleanup, recognitionSeconds, cleanupSeconds);
+    }
+
+    /// Corrects a converted book with an AI service, checked by the reading model that read it.
+    /// Cancelling returns what was finished.
+    public async Task<AIRun> Fix(AIReview review, IReadOnlyList<int>? only, string pdf, AIFixer fixer, ReviewFile file, Action<AIProgress> progress,
+                                 CancellationToken cancellation = default)
+    {
+        using var source = new PdfSource(pdf);
+        if (source.PageCount != review.Original.Count) throw PdfException.Changed(pdf);
+        double dpi = new ConversionOptions().Dpi;
+        return await fixer.Run(review, only, PageConcurrency.Pages(Model), page => source.Render(page, dpi), recognizer.SpellingReader, file, progress, cancellation);
     }
 
     /// The text steps between OCR and layout, in the prototype's order (`pdf2epub/pipeline.py`).

@@ -19,11 +19,12 @@ namespace Barg;
 /// Barg's one window: model setup, then the drop well, progress, the finished book or an error.
 sealed class MainWindow : Window
 {
-    enum Screen { Checking, Setup, Idle, Running, Finished, Failed }
+    enum Screen { Checking, Setup, Idle, Running, Finished, Fixing, Reviewing, Failed }
 
     readonly IReadOnlyDictionary<ReadingModel, ModelSetup> setups;
     readonly Conversion conversion;
     readonly AppSettings settings;
+    readonly AISetup ai;
     readonly nint handle;
     readonly ContentControl content = new()
     {
@@ -33,21 +34,26 @@ sealed class MainWindow : Window
     };
     readonly Border dropOverlay;
     Screen? shown;
+    ConversionResult? shownResult;
     SetupView? setupView;
     RunningView? runningView;
-    DropWell? idleWell;
+    FixingView? fixingView;
+    FixReviewView? reviewView;
+    IdleView? idleView;
     string? waitingPdf;  // opened before the model was checked
     bool wasRunning;
     bool saving;
+    bool dialogOpen;
 
     /// The reading model chosen in Settings.
     ModelSetup setup => setups[settings.Reader];
 
-    public MainWindow(IReadOnlyDictionary<ReadingModel, ModelSetup> setups, Conversion conversion, AppSettings settings, Updates updates, string? pdf)
+    public MainWindow(IReadOnlyDictionary<ReadingModel, ModelSetup> setups, Conversion conversion, AppSettings settings, AISetup ai, Updates updates, string? pdf)
     {
         this.setups = setups;
         this.conversion = conversion;
         this.settings = settings;
+        this.ai = ai;
         waitingPdf = pdf;
         handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
 
@@ -63,8 +69,14 @@ sealed class MainWindow : Window
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(settingsButton, "Settings");
         settingsButton.Click += async (_, _) =>
         {
-            await new SettingsDialog(Content.XamlRoot, settings, setups, conversion, updates).ShowAsync();
-            Update();  // the reading model may have changed
+            SettingsDialog dialog;
+            do
+            {
+                dialog = new SettingsDialog(Content.XamlRoot, settings, setups, conversion, ai, updates);
+                await Ask(dialog);  // the reading model may have changed
+                if (dialog.WantsAIService) await ChooseService(book: null, "Done");
+            }
+            while (dialog.WantsAIService);  // back to where it was opened
         };
         var titleBar = new TitleBar
         {
@@ -103,7 +115,7 @@ sealed class MainWindow : Window
         };
         Content = root;
 
-        Size(720, 640, minimumWidth: 600, minimumHeight: 480);  // tall enough for the whole setup page
+        Size(720, 640, minimumWidth: 620, minimumHeight: 480);  // tall enough for the whole setup page, wide enough to compare AI services
         foreach (var s in setups.Values) s.Changed += Update;
         conversion.Changed += Update;
         Closed += (_, _) => conversion.Dispose();
@@ -115,8 +127,7 @@ sealed class MainWindow : Window
         if (setup.Models is not null && waitingPdf is { } pdf)
         {
             waitingPdf = null;
-            Convert(pdf);  // raises Changed, which comes back here
-            return;
+            Open(pdf);
         }
 
         switch (setup.Current)
@@ -159,17 +170,34 @@ sealed class MainWindow : Window
 
     void ShowConversion()
     {
+        if (conversion.FixFailure is { } failure && !dialogOpen)
+        {
+            conversion.DismissFixFailure();
+            _ = Ask(Message("Fix with AI", failure));
+        }
         switch (conversion.Current)
         {
+            case Conversion.Phase.Finished { Pdf: var pdf } when conversion.FixRun is { } fixRun:
+                Show(Screen.Fixing, () => fixingView = new FixingView(pdf, conversion.Cancel));
+                fixingView!.Update(fixRun);
+                break;
+            case Conversion.Phase.Finished when conversion is { IsReviewingFixes: true, Fixes: { } fixes }:
+                Show(Screen.Reviewing, () => reviewView = new FixReviewView(conversion, fixes, FixWithAI));
+                reviewView!.Update(fixes);
+                break;
             case Conversion.Phase.Idle:
-                Show(Screen.Idle, () => idleWell = new DropWell(EmptyPrompt(), targeted: false));
+                Show(Screen.Idle, () => idleView = new IdleView(EmptyPrompt(), review => _ = conversion.Resume(review), RemoveReview));
+                idleView!.Update(conversion.Reviews);
                 break;
             case Conversion.Phase.Running { Run: var run }:
                 Show(Screen.Running, () => runningView = new RunningView(run, conversion.Cancel));
                 runningView!.Update(run);
                 break;
             case Conversion.Phase.Finished finished:
-                Show(Screen.Finished, () => new ResultView(finished, OpenBook, ShowInExplorer, SaveAs, ChoosePdf));
+                if (finished.Result != shownResult) shown = null;  // its text was reviewed, which can change headings too
+                shownResult = finished.Result;
+                Show(Screen.Finished, () => new ResultView(finished, OpenBook, ShowInExplorer, SaveAs,
+                                                           conversion.Fixes is null ? () => FixWithAI(isRest: false) : () => conversion.ReviewFixes(true), conversion.Fixes is not null, ChoosePdf));
                 break;
             case Conversion.Phase.Failed failed:
                 Show(Screen.Failed, () => new DropWell(FailedPrompt(failed), targeted: false));
@@ -189,7 +217,29 @@ sealed class MainWindow : Window
         if (setup.Models is null || conversion.IsRunning) return;
         var picker = new FileOpenPicker(AppWindow.Id) { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
         picker.FileTypeFilter.Add(".pdf");
-        if (await picker.PickSingleFileAsync() is { } file) Convert(file.Path);
+        if (await picker.PickSingleFileAsync() is { } file) Open(file.Path);
+    }
+
+    /// Converts a PDF, unless Barg still has a review of it: then the user chooses.
+    async void Open(string pdf)
+    {
+        if (await conversion.FindReview(pdf) is { } review)
+        {
+            var dialog = new ContentDialog
+            {
+                XamlRoot = Content.XamlRoot,
+                Title = $"Continue the Review of “{review.Title}”?",
+                Content = "You’ve fixed this book with AI before. Barg saved the changes, so you don’t have to pay for them again.",
+                PrimaryButtonText = "Continue Review",
+                SecondaryButtonText = "Convert Again",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Primary,
+            };
+            var answer = await Ask(dialog);
+            if (answer == ContentDialogResult.Primary) await conversion.Resume(review, pdf);
+            if (answer != ContentDialogResult.Secondary) return;
+        }
+        Convert(pdf);
     }
 
     void Convert(string pdf)
@@ -200,6 +250,76 @@ sealed class MainWindow : Window
             return;
         }
         conversion.Convert(pdf, models, settings.CheckSpelling, settings.FastReader && models.Model == ReadingModel.Bina);
+    }
+
+    // MARK: Dialogs
+
+    /// Only one dialog can be open in a window. What came up meanwhile is shown after it.
+    async Task<ContentDialogResult> Ask(ContentDialog dialog)
+    {
+        if (dialogOpen) return ContentDialogResult.None;
+        dialogOpen = true;
+        try { return await dialog.ShowAsync(); }
+        finally
+        {
+            dialogOpen = false;
+            if (AppWindow is not null) Update();
+        }
+    }
+
+    ContentDialog Message(string title, string text) => new()
+    {
+        XamlRoot = Content.XamlRoot,
+        Title = title,
+        Content = text,
+        CloseButtonText = "OK",
+        DefaultButton = ContentDialogButton.Close,
+    };
+
+    // MARK: Fix with AI
+
+    async Task<bool> ChooseService(FixableBook? book, string doneTitle)
+    {
+        var dialog = new AIServiceDialog(Content.XamlRoot, ai, book, doneTitle);
+        await Ask(dialog);
+        return dialog.IsChosen;
+    }
+
+    /// The provider first when nothing is set up yet, then what the run sends and costs. Nothing is sent before that.
+    /// `isRest`: only the pages an earlier run missed.
+    async void FixWithAI(bool isRest)
+    {
+        if (conversion.FixableBook(onlyUnchecked: isRest) is not { } book)
+        {
+            await Ask(Message("Fix with AI", Conversion.MissingModel));
+            return;
+        }
+        if (ai.Service is null && !await ChooseService(book, "Continue")) return;
+        while (ai.Service is { } service)
+        {
+            var dialog = new FixDialog(Content.XamlRoot, ai, book, service, isRest, replacesFixes: conversion.Fixes is not null && !isRest);
+            if (await Ask(dialog) == ContentDialogResult.Primary)
+            {
+                conversion.Fix(service, onlyUnchecked: isRest);
+                return;
+            }
+            if (!dialog.WantsChange) return;
+            await ChooseService(book, "Continue");
+        }
+    }
+
+    async void RemoveReview(SavedReview.Summary review)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Content.XamlRoot,
+            Title = $"Remove the Review of “{review.Title}”?",
+            Content = "This can’t be undone. The EPUB stays as it is, but to review its changes you’d have to pay for a new run.",
+            PrimaryButtonText = "Remove",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+        };
+        if (await Ask(dialog) == ContentDialogResult.Primary) conversion.Remove(review);
     }
 
     // MARK: Drag and drop
@@ -225,7 +345,7 @@ sealed class MainWindow : Window
     {
         ShowTargeted(false);
         if (!CanDrop || !e.DataView.Contains(StandardDataFormats.StorageItems)) return;
-        if ((await e.DataView.GetStorageItemsAsync()).FirstOrDefault(IsPdf) is StorageFile file) Convert(file.Path);
+        if ((await e.DataView.GetStorageItemsAsync()).FirstOrDefault(IsPdf) is StorageFile file) Open(file.Path);
     }
 
     static bool IsPdf(IStorageItem item) => item is StorageFile && item.Path.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
@@ -233,10 +353,10 @@ sealed class MainWindow : Window
     /// The empty window's well lights up; over a finished book or an error, the same well covers it.
     void ShowTargeted(bool targeted)
     {
-        if (shown == Screen.Idle && idleWell is not null)
+        if (shown == Screen.Idle && idleView is not null)
         {
-            idleWell.Targeted = targeted;
-            idleWell.Prompt = targeted ? DropPrompt() : EmptyPrompt();
+            idleView.Well.Targeted = targeted;
+            idleView.Well.Prompt = targeted ? DropPrompt() : EmptyPrompt();
         }
         else dropOverlay.Visibility = targeted && shown is Screen.Finished or Screen.Failed ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -282,8 +402,9 @@ sealed class MainWindow : Window
 
     /// Opens the EPUB in the app Windows uses for .epub files (with none set, Windows asks which app);
     /// if the shell can't open it at all, shows it in File Explorer.
-    void OpenBook(string epub)
+    async void OpenBook(string epub)
     {
+        await conversion.SavedResult();
         try { Process.Start(new ProcessStartInfo(epub) { UseShellExecute = true }); }
         catch (Win32Exception) { ShowInExplorer(epub); }
     }
@@ -306,21 +427,13 @@ sealed class MainWindow : Window
             picker.FileTypeChoices.Add("Markdown", [".md"]);
             if (await picker.PickSaveFileAsync() is not { } file) return;
             path = file.Path;
-            TextExport.Write(finished.Result, TextExport.FormatFor(path), path);
+            TextExport.Write(await conversion.SavedResult() ?? finished.Result, TextExport.FormatFor(path), path);
         }
         catch (Exception e)
         {
-            await new ContentDialog
-            {
-                XamlRoot = Content.XamlRoot,
-                Title = path.Length == 0 ? "Couldn’t Save the Book" : $"Couldn’t Save “{Path.GetFileName(path)}”",
-                // .NET says only "Access to the path is denied", also for a file another app has open.
-                Content = e is UnauthorizedAccessException
-                    ? "The file may be open in another app, or you may not have permission to save here."
-                    : e.Message,
-                CloseButtonText = "OK",
-                DefaultButton = ContentDialogButton.Close,
-            }.ShowAsync();
+            // .NET says only "Access to the path is denied", also for a file another app has open.
+            await Ask(Message(path.Length == 0 ? "Couldn’t Save the Book" : $"Couldn’t Save “{Path.GetFileName(path)}”",
+                              e is UnauthorizedAccessException ? "The file may be open in another app, or you may not have permission to save here." : e.Message));
         }
         finally { saving = false; }
     }

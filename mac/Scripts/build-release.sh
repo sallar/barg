@@ -128,7 +128,7 @@ You need a Mac with Apple Silicon (M1 or later) and macOS 15 or later.
 
 Barg is made for Windows 11; Windows 10 (version 1809 or later) should work too.
 
-The first time you open Barg, it asks you to choose a reading model and downloads it after you accept the model's licence. Everything happens on your computer, and your books are never uploaded. Credits for everything Barg uses are in [NOTICE.md](https://github.com/sallar/barg/blob/main/NOTICE.md).
+The first time you open Barg, it asks you to choose a reading model and downloads it after you accept the model's licence. Books are converted on your computer, and nothing is uploaded unless you choose Fix with AI. Credits for everything Barg uses are in [NOTICE.md](https://github.com/sallar/barg/blob/main/NOTICE.md).
 
 ### SHA-256
 \`\`\`

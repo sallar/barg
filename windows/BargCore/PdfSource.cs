@@ -3,7 +3,10 @@ using System.Runtime.InteropServices;
 
 namespace BargCore;
 
-public sealed class PdfException(string message) : Exception(message);
+public sealed class PdfException(string message) : Exception(message)
+{
+    internal static PdfException Changed(string pdf) => new($"“{Path.GetFileName(pdf)}” has changed since it was converted. Convert it again first.");
+}
 
 /// A PDF opened with PDFium, the renderer the prototype uses (pypdfium2), so pages come out with the
 /// same pixels. PDFium is not thread-safe: every call goes through one process-wide lock.

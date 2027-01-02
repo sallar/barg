@@ -24,6 +24,9 @@ PDF ─► render pages (pypdfium2, 200 dpi)
                one file per chapter, nested table of contents, first page as cover
 ```
 
+The apps can also have an online AI service propose corrections to the finished
+text, if the reader asks for it: see [Fix with AI](#fix-with-ai-online-off-unless-chosen).
+
 ## Mac app: Barg
 
 Barg («برگ», leaf or page) does what the prototype does in a native SwiftUI app.
@@ -325,7 +328,8 @@ PDF).
   live in `%LOCALAPPDATA%\Barg\settings.json`.
 - **No XAML pages.** The views are built in C# and the few theme styles are in
   `Styles.xaml`, loaded at run time, so the build has no XAML compiler step.
-  The app itself still builds only on Windows.
+  The app itself still builds only on Windows (but see the quirks below for
+  compiling and trying it from a Mac).
 
 ### Build, test and release
 
@@ -511,6 +515,18 @@ download.
   without taking turns, so a book with Latin text on several pages could fail
   after its pages were read, with either model. `LatinLinesTests` covers it, on
   Windows only.
+- **Compiling the app on a Mac.** The C# compiles there, but two build steps
+  run Windows programs. `dotnet publish Barg -r win-arm64 --self-contained
+  -p:EnableMsixTooling=false -p:AppxGeneratePriEnabled=false
+  -p:ManifestTool=<script>` gets past them, where the script stands in for
+  `mt.exe` and writes the merged manifest. The result needs a `Barg.pri` before
+  it starts: on Windows, run `makepri.exe new` (Windows SDK) over the Windows
+  App SDK's own `.pri` files. Use it for trying changes in a VM, never for a
+  release.
+- **A `ContentDialog` takes the focus after `Opened`.** It gives it to the
+  first control in its content, later than any focus set in `Opened`, and
+  Return then presses that control. The confirmation in `FixViews.cs` hands the
+  focus on to its main button the first time that control gets it.
 - **A window gets one more layout pass after it closes**, when its `AppWindow`
   is null. Reading it there ended the app with 0xC000027B on every close, up to
   0.3.0.
@@ -720,6 +736,197 @@ spellings stay as printed. Words that older books join («وانتقام», «ر
 
 - `--dump-layout` also writes `book.corrections.json`, with every change.
 - `--no-correct` turns the check off.
+
+## Fix with AI (online, off unless chosen)
+
+An optional step after a book is finished, in both apps. The reader picks an AI
+service and uses their own key; the service proposes corrections to the OCR
+text, and the page image decides which go in. None of the book's text is
+sent before they press **Send Text and Fix** (testing a key sends one made-up
+sentence), and never the page images or the PDF. The Python prototype doesn't
+have it.
+
+```
+finished book ─► each page's text, lines numbered ─► the chosen service
+              ◄─ a list of changes: line, old words, new words
+              ─► drop malformed ones; score old and new against the line's image
+                 with the model that read the book
+              ─► supported: applied        not supported: listed as suggestions
+              ─► layout and EPUB again from the corrected lines
+```
+
+- **A change must name whole words that are in its line exactly once.**
+  Anything else is dropped without a message (`AIText.place`): models sometimes
+  quote text that isn't there. So are changes that change nothing or that
+  contain control, private-use or invisible characters. Digits and the Arabic
+  forms of «ی» and «ک» match their Persian look-alikes.
+- **Image check, margin 8.** A change passes if the line image finds the new
+  wording at most 8 nats less likely than the old. It is the spelling check's
+  method with its own setting (`imageMargin` in `ai-models.json`); the spelling
+  check's 4 stays as it is. At 4, even perfect fixes would lose 46% of the
+  real-word errors on Bina's text; at 8 they lose 26%. Without the check, 10%
+  (Bina) to 20% (Ketab) of GPT-6 Luna's changes on the test pages are wrong;
+  with it 2% and 4%. It also blocks some good ones (134 of 907 on Bina, 12 of
+  287 on Ketab), which is why those are shown as suggestions and not thrown
+  away. Don't call the suggestions wrong in the app: Barg just couldn't
+  confirm them.
+- **Everything saved comes from one review.** `AIReview` holds the OCR text as
+  read plus the changes and whether each is applied. Undo, accept, Undo All and
+  Put Back Fixes rebuild the lines from it, then the layout, the EPUB, and what
+  Save As… writes as text and Markdown. Of two changes that overlap, only one
+  is in the book: accepting one takes the other out.
+- **Failures keep the finished pages.** Ten pages are asked about at once. A
+  "slow down" answer halves that and pauses (for as long as the service asks,
+  up to a minute). A page is tried 8 times then, and 4 times after other
+  temporary problems. A wrong key, no credit, a reached limit or several failed
+  pages in a row end the run. Pages that weren't checked are counted in the
+  review, and Try Again sends only those.
+- **A review is saved as it happens**, so closing Barg or a crash doesn't cost
+  another run: see [Saved reviews](#saved-reviews).
+- **Keys** are stored per service in the macOS Keychain and in Windows
+  Credential Manager (`CredentialStore.cs`), on that computer only. They never
+  go into the preferences, `settings.json`, logs or error messages.
+
+| | Mac | Windows |
+|---|---|---|
+| Services, prompt, prices, results | `BargCore/…/Resources/ai-models.json` | the same file, embedded at build time |
+| Estimates | `AIModels.swift` | `AIModels.cs` |
+| Requests, answers, errors | `AIService.swift` | `AIService.cs` |
+| Checking and placing changes, review | `AIChanges.swift` | `AIChanges.cs` |
+| Pages at once, retries | `AIFixer.swift` | `AIFixer.cs` |
+| Saving and continuing a review | `SavedReview.swift` | `SavedReview.cs` |
+| Choosing a service | `AIServiceView.swift`, `AISetup.swift` | `AIServiceDialog.cs`, `AISetup.cs` |
+| Confirmation, progress, review | `FixView.swift` | `FixViews.cs` |
+
+Both apps' tests read `Fixtures/ai.json` and `Fixtures/review.jsonl`, so a rule
+changed in one app fails in the other until it follows. They use made-up
+answers in each service's format and never call a service.
+
+### Saved reviews
+
+Each book has one file, in `~/Library/Application Support/Barg/Reviews/` or
+`%LOCALAPPDATA%\Barg\Reviews\`, in the same format. It holds the book's text,
+so it stays on that computer, and it never holds a key. The start screen lists
+the files under **AI Reviews** until the reader removes them, and opening the
+same PDF again offers to continue.
+
+The file is JSON Lines and only ever added to, one line at a time, each flushed
+to disk:
+
+```
+{"book":{…}}                      the PDF and EPUB, and the PDF's size and hash
+{"pages":[…],"corrections":[…]}   the text as read, before any AI change
+{"run":{"model":…,"startsOver":…}}
+{"page":4,"changes":[…],"cost":…} one line per checked page
+{"cost":…}                        paid for, but no page came of it
+{"applied":[…]}                   the changes in the book after each decision
+{"isInBook":true}                 the EPUB matches
+{"pdf":…,"epub":…}                the files were moved
+```
+
+- **A crash is the same as Stop.** The pages that are in the file are kept, and
+  the others count as not checked, so **Check Them…** sends only those. What is
+  lost is at most ten pages: answers still waiting for their image check count
+  towards the ten pages at once, so a slow computer doesn't build up a queue of
+  paid but unsaved pages.
+- **Convert Again keeps the old review.** Fixing the new EPUB with AI starts a
+  second one, and opening the PDF offers the one worked on last.
+- **Continuing sends nothing.** It reads the file, and writes the EPUB again only
+  if the last line about it isn't `isInBook` or the EPUB is gone.
+- **Run Again replaces a review only when its first page is done**, so a run that
+  fails at once doesn't cost the reader the old one.
+- A line that was cut off or isn't known is skipped. A file that can't be read,
+  or has a newer `version`, is left alone and not listed. Raise `version` only
+  for a change that older apps would read wrongly.
+
+### Where the numbers come from
+
+From a test on 2 January 2027, run with the Python prototype:
+
+- **Test pages:** 35 simulated scans in four print styles, of Persian Wikipedia
+  text whose exact wording is known, each read by Bina and by Ketab. All the
+  figures in the app come from these, with the image check at 8.
+- **Real pages:** 12 pages from three scanned books, as a check, with GPT-6
+  Luna and Claude Sonnet 5.6 only. The check blocked 14 of Luna's 15 wrong or
+  doubtful changes in the part that was judged, and 8 of its 76 good ones. The
+  judge was an AI model looking at the page images, not a person.
+
+| Service and model | Effort | Misread words fixed (Bina / Ketab) | Changes that are right | Seconds per page | 300 pages |
+|---|---|---:|---:|---:|---:|
+| GPT-6 Luna (suggested) | medium | 56% / 49% | 98% / 96% | 12.2 / 7.2 | $0.56 / $0.34 |
+| Claude Sonnet 5.6 | medium | 63% / 59% | 99% / 98% | 8.9 / 5.5 | $5.72 / $3.32 |
+| Claude Haiku 5.5 | high | 46% / 41% | 98% / 96% | 22.0 / 11.5 | $0.94 / $0.53 |
+| Gemini 3.5 Flash-Lite | medium | not tested | | | |
+
+- **Misread words fixed** is the share of real words read as other real words
+  (582 on Bina's pages, 131 on Ketab's, after the spelling check) that were put
+  right. Words run together or cut in two aren't in it.
+- **Changes that are right** is the share of applied changes that move the text
+  towards the true text.
+- **Cost** is the measured tokens per page and per character (`tokens`) times
+  the list price on `pricesChecked`. Output depends on the reading model,
+  because a text with more mistakes takes more thinking. On the 12 real pages
+  the actual cost was 0.45 to 2.58 times the estimate, so the app calls it an
+  estimate, rounds it, and shows the actual cost from the tokens the service
+  reports afterwards.
+- **Time** is the measured median for one page divided by ten pages at once. The
+  image check isn't included.
+- For an open book the app uses that book's text length and the model that read
+  it. In Settings it shows 300 pages of 1,712 characters, the test pages'
+  average, as a range over both reading models, so that it doesn't compare
+  them. Keep it that way in the app; the comparison belongs here.
+
+Limits of the test: margin 8 was chosen on the same pages it was measured on,
+the models may know Wikipedia's text, and Haiku wasn't tried on real pages.
+GPT-6.2 Sol and Claude Opus 5.6 did somewhat better on Bina's text at about 9
+and 23 times Luna's cost, and are left out. Local models were worse: Gemma 4
+12B made the text worse without the image check.
+
+### Adding a model or a service
+
+1. **A model of a service that's there:** add it under `models` in
+   `ai-models.json`, with its prices, and set `pricesChecked` after comparing
+   *every* price with the providers' pages. Without `measured` and `tokens` the
+   app says "Not tested yet" and shows only the price. Never fill those in from
+   anything but a run like the one above, with this prompt and margin.
+2. **A new service:** add a provider with its key and billing pages, and a
+   `dataPolicy` that says only what its own documents say, linked in
+   `policyPages`. Then add its request and answer format to `AIService.swift`
+   and `AIService.cs`, and its cases to `Fixtures/ai.json`. Many services
+   already work as **Other Service**, which speaks OpenAI's
+   `/chat/completions` and needs no code.
+3. **The prompt or the margin:** the measured figures belong to the ones in the
+   file. Changing either means testing again.
+
+### What was checked
+
+One real run, on 2 January 2027: the Mac app's code sent a generated 30-page
+book to OpenAI (GPT-6 Luna). All 31 requests succeeded in 46 seconds, and it
+cost $0.066 against an estimate of $0.06. Everything else was with a stand-in
+service on this computer and generated books:
+
+- **Mac:** the tests (52 in 5 suites), and in the app: choosing a service,
+  confirming, progress, stopping, reviewing, accepting, undoing one and all,
+  putting fixes back, trying again after failed pages, a wrong key, and the
+  corrected text in the saved EPUB, in light and dark.
+- **Windows 11 ARM64 (VM):** the tests (87 on the Windows target: 85 passed, and
+  the two that read the synthetic book were skipped as it wasn't there),
+  and in the app the same steps except stopping and putting fixes back, plus no
+  credit, rate limits, removing a key, the smallest window, and Save As… plain
+  text with the fixes in it. The book was read with Bina.
+- **Saved reviews, both apps:** ended in the middle of a 30-page run, both by
+  force and by closing the app normally, then opened again, continued, and the
+  rest checked. Each time the saved pages were all kept, the next run sent only
+  the missing pages, and continuing sent nothing. Ten requests were unfinished
+  each time; the Mac app was ended by force only before waiting pages counted
+  towards the ten, and had 11. Also
+  undone changes after a restart, the question when the same PDF is opened, a
+  missing PDF, removing a review, the smallest window, and dark mode.
+- **Not checked:** the Mac app's button for removing a key, Anthropic or Gemini
+  from these apps, any real service from the Windows app (the request formats
+  follow the providers' documents), a full disk while a review is saved, Windows on
+  x64 or Windows 10, Ketab with this feature in the Windows app, high contrast,
+  screen readers, and a Windows build made by `build-release.ps1` or CI.
 
 ## Test fixtures and scoring
 

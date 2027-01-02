@@ -6,9 +6,10 @@ import SwiftUI
 @main
 struct BargApp: App {
     // The composition root: every long-lived object is made here and passed down.
-    @State private var bina = ModelSetup(store: ModelStore(model: .bina))
-    @State private var ketab = ModelSetup(store: ModelStore(model: .ketab))
-    @State private var conversion = Conversion()
+    @State private var bina: ModelSetup
+    @State private var ketab: ModelSetup
+    @State private var conversion: Conversion
+    @State private var ai = AISetup(models: .shared, defaults: .standard, transport: AIWebTransport())
     // Updates come from the feed attached to each GitHub release (SUFeedURL in Info.plist).
     private let updates = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: nil)
     @AppStorage("checkSpelling") private var checkSpelling = true
@@ -18,9 +19,16 @@ struct BargApp: App {
     private var setup: ModelSetup { readingModel == .ketab ? ketab : bina }
     @State private var waitingPDF: URL?  // opened before the model was checked
 
+    init() {
+        let bina = ModelSetup(store: ModelStore(model: .bina)), ketab = ModelSetup(store: ModelStore(model: .ketab))
+        _bina = State(initialValue: bina)
+        _ketab = State(initialValue: ketab)
+        _conversion = State(initialValue: Conversion(store: ReviewStore()) { $0 == .ketab ? ketab.models : bina.models })
+    }
+
     var body: some Scene {
         Window("Barg", id: "main") {
-            ContentView(setup: setup, conversion: conversion, choosePDF: choosePDF, convert: convert,
+            ContentView(setup: setup, conversion: conversion, ai: ai, choosePDF: choosePDF, convert: convert,
                         readingModel: $readingModel)
                 // Both models are checked once, so choosing between them doesn't flash a checking state.
                 .task {
@@ -65,7 +73,7 @@ struct BargApp: App {
 
         Settings {
             SettingsView(setup: setup, readingModel: $readingModel, checkSpelling: $checkSpelling,
-                         isConverting: conversion.isRunning, updater: updates.updater)
+                         isConverting: conversion.isRunning, ai: ai, updater: updates.updater)
         }
     }
 
@@ -82,7 +90,7 @@ struct BargApp: App {
             waitingPDF = pdf
             return
         }
-        conversion.convert(pdf, models: models, checkSpelling: checkSpelling)
+        conversion.open(pdf, models: models, checkSpelling: checkSpelling)
     }
 }
 

@@ -17,6 +17,13 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Barg connects to the AI server you entered, if it’s on your network.</string>
 	<key>SUFeedURL</key>
 	<string>https://github.com/sallar/barg/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>

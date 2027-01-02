@@ -4,6 +4,7 @@ import SwiftUI
 struct ContentView: View {
     let setup: ModelSetup
     let conversion: Conversion
+    let ai: AISetup
     let choosePDF: () -> Void
     let convert: (URL) -> Void
     @Binding var readingModel: ReadingModel
@@ -26,7 +27,7 @@ struct ContentView: View {
                 ProgressView("Checking the reading model…")
                     .transition(motion.transition)
             case .ready:
-                ConversionView(conversion: conversion, choosePDF: choosePDF, convert: convert)
+                ConversionView(conversion: conversion, ai: ai, choosePDF: choosePDF, convert: convert)
                     .transition(motion.transition)
             case .setup:
                 ModelSetupView(setup: setup, selection: $readingModel)

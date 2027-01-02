@@ -1,0 +1,1334 @@
+{
+ "places": [
+  {
+   "name": "a word",
+   "line": "این کناب خوب است",
+   "old": "کناب",
+   "new": "کتاب",
+   "result": "این کتاب خوب است"
+  },
+  {
+   "name": "several words",
+   "line": "او به خانه رفنه بود",
+   "old": "رفنه بود",
+   "new": "رفته بود",
+   "result": "او به خانه رفته بود"
+  },
+  {
+   "name": "Arabic letters and digits match Persian ones",
+   "line": "كتاب سال 1359 است",
+   "old": "کتاب سال ۱۳۵۹",
+   "new": "کتاب سال ۱۳۵۸",
+   "result": "کتاب سال ۱۳۵۸ است"
+  },
+  {
+   "name": "Arabic-Indic digits",
+   "line": "صفحه ٤٥ را ببین",
+   "old": "۴۵",
+   "new": "۴۶",
+   "result": "صفحه ۴۶ را ببین"
+  },
+  {
+   "name": "spaces don't have to match",
+   "line": "این   کناب خوب است",
+   "old": "این کناب",
+   "new": "این کتاب",
+   "result": "این کتاب خوب است"
+  },
+  {
+   "name": "punctuation ends a word",
+   "line": "«کناب»، خوب",
+   "old": "کناب",
+   "new": "کتاب",
+   "result": "«کتاب»، خوب"
+  },
+  {
+   "name": "a note mark after the word stays",
+   "line": "این کناب خوب",
+   "old": "کناب",
+   "new": "کتاب",
+   "result": "این کتاب خوب"
+  },
+  {
+   "name": "a note mark inside the change stays",
+   "line": "این کناب خوب",
+   "old": "کناب خوب",
+   "new": "کتاب خوب",
+   "result": "این کتاب خوب"
+  },
+  {
+   "name": "surrounding spaces are dropped",
+   "line": "این کناب خوب",
+   "old": " کناب ",
+   "new": " کتاب ",
+   "result": "این کتاب خوب"
+  },
+  {
+   "name": "splitting a word",
+   "line": "این کتابخوب است",
+   "old": "کتابخوب",
+   "new": "کتاب خوب",
+   "result": "این کتاب خوب است"
+  },
+  {
+   "name": "not in the line",
+   "line": "این کتاب خوب است",
+   "old": "کناب",
+   "new": "کتاب",
+   "result": null
+  },
+  {
+   "name": "in the line twice",
+   "line": "کناب و کناب",
+   "old": "کناب",
+   "new": "کتاب",
+   "result": null
+  },
+  {
+   "name": "twice, but once as a whole word",
+   "line": "کناب و کنابها",
+   "old": "کناب",
+   "new": "کتاب",
+   "result": "کتاب و کنابها"
+  },
+  {
+   "name": "part of a word",
+   "line": "این کنابها خوب",
+   "old": "کناب",
+   "new": "کتاب",
+   "result": null
+  },
+  {
+   "name": "before a zero-width non-joiner",
+   "line": "این کناب‌ها خوب",
+   "old": "کناب",
+   "new": "کتاب",
+   "result": null
+  },
+  {
+   "name": "before a vowel mark",
+   "line": "این کنابِ خوب",
+   "old": "کناب",
+   "new": "کتاب",
+   "result": null
+  },
+  {
+   "name": "no change",
+   "line": "این کتاب خوب",
+   "old": "کتاب",
+   "new": "کتاب",
+   "result": null
+  },
+  {
+   "name": "only the same letters in Arabic form",
+   "line": "این کتاب خوب",
+   "old": "کتاب",
+   "new": "كتاب",
+   "result": null
+  },
+  {
+   "name": "nothing new",
+   "line": "این کناب خوب",
+   "old": "کناب",
+   "new": "",
+   "result": null
+  },
+  {
+   "name": "nothing old",
+   "line": "این کناب خوب",
+   "old": " ",
+   "new": "کتاب",
+   "result": null
+  },
+  {
+   "name": "a private character",
+   "line": "این کناب خوب",
+   "old": "کناب",
+   "new": "کتاب",
+   "result": null
+  },
+  {
+   "name": "a control character",
+   "line": "این کناب خوب",
+   "old": "کناب",
+   "new": "کتا\u0007ب",
+   "result": null
+  },
+  {
+   "name": "an empty line",
+   "line": "",
+   "old": "کناب",
+   "new": "کتاب",
+   "result": null
+  },
+  {
+   "name": "an invisible direction override",
+   "line": "این کناب خوب",
+   "old": "کناب",
+   "new": "‮کتاب",
+   "result": null
+  },
+  {
+   "name": "a zero-width non-joiner in the new text",
+   "line": "این کتابها خوب",
+   "old": "کتابها",
+   "new": "کتاب‌ها",
+   "result": "این کتاب‌ها خوب"
+  }
+ ],
+ "answers": [
+  {
+   "name": "a change",
+   "provider": "openai",
+   "status": 200,
+   "body": {
+    "id": "r",
+    "status": "completed",
+    "output": [
+     {
+      "type": "reasoning",
+      "summary": []
+     },
+     {
+      "type": "message",
+      "role": "assistant",
+      "content": [
+       {
+        "type": "output_text",
+        "text": "{\"changes\":[{\"line\":2,\"old\":\"کناب\",\"new\":\"کتاب\"}]}",
+        "annotations": []
+       }
+      ]
+     }
+    ],
+    "usage": {
+     "input_tokens": 700,
+     "output_tokens": 1200,
+     "output_tokens_details": {
+      "reasoning_tokens": 1100
+     }
+    }
+   },
+   "outcome": "answered",
+   "changes": 1
+  },
+  {
+   "name": "a change, in the shape of a real answer from January 2027",
+   "provider": "openai",
+   "status": 200,
+   "body": {
+    "id": "r",
+    "status": "completed",
+    "error": null,
+    "incomplete_details": null,
+    "output": [
+     {
+      "content": [],
+      "encrypted_content": "x",
+      "id": "r1",
+      "summary": [],
+      "type": "reasoning"
+     },
+     {
+      "content": [],
+      "encrypted_content": "x",
+      "id": "r2",
+      "summary": [],
+      "type": "reasoning"
+     },
+     {
+      "content": [
+       {
+        "annotations": [],
+        "logprobs": [],
+        "text": "{\"changes\":[{\"line\":2,\"old\":\"کناب\",\"new\":\"کتاب\"}]}",
+        "type": "output_text"
+       }
+      ],
+      "id": "m",
+      "phase": "final_answer",
+      "role": "assistant",
+      "status": "completed",
+      "type": "message"
+     }
+    ],
+    "usage": {
+     "input_tokens": 700,
+     "input_tokens_details": {
+      "cache_write_tokens": 0,
+      "cached_tokens": 0
+     },
+     "output_tokens": 1200,
+     "output_tokens_details": {
+      "reasoning_tokens": 1100
+     },
+     "total_tokens": 1900
+    }
+   },
+   "outcome": "answered",
+   "changes": 1
+  },
+  {
+   "name": "nothing to change",
+   "provider": "openai",
+   "status": 200,
+   "body": {
+    "id": "r",
+    "status": "completed",
+    "output": [
+     {
+      "type": "reasoning",
+      "summary": []
+     },
+     {
+      "type": "message",
+      "role": "assistant",
+      "content": [
+       {
+        "type": "output_text",
+        "text": "{\"changes\":[]}",
+        "annotations": []
+       }
+      ]
+     }
+    ],
+    "usage": {
+     "input_tokens": 700,
+     "output_tokens": 1200,
+     "output_tokens_details": {
+      "reasoning_tokens": 1100
+     }
+    }
+   },
+   "outcome": "answered",
+   "changes": 0
+  },
+  {
+   "name": "a cut-off answer, even if it can be read",
+   "provider": "openai",
+   "status": 200,
+   "body": {
+    "id": "r",
+    "status": "incomplete",
+    "output": [
+     {
+      "type": "reasoning",
+      "summary": []
+     },
+     {
+      "type": "message",
+      "role": "assistant",
+      "content": [
+       {
+        "type": "output_text",
+        "text": "{\"changes\":[{\"line\":2,\"old\":\"کناب\",\"new\":\"کتاب\"}]}",
+        "annotations": []
+       }
+      ]
+     }
+    ],
+    "usage": {
+     "input_tokens": 700,
+     "output_tokens": 1200,
+     "output_tokens_details": {
+      "reasoning_tokens": 1100
+     }
+    },
+    "incomplete_details": {
+     "reason": "max_output_tokens"
+    }
+   },
+   "outcome": "answerTooLong"
+  },
+  {
+   "name": "prose",
+   "provider": "openai",
+   "status": 200,
+   "body": {
+    "id": "r",
+    "status": "completed",
+    "output": [
+     {
+      "type": "reasoning",
+      "summary": []
+     },
+     {
+      "type": "message",
+      "role": "assistant",
+      "content": [
+       {
+        "type": "output_text",
+        "text": "I found one mistake.",
+        "annotations": []
+       }
+      ]
+     }
+    ],
+    "usage": {
+     "input_tokens": 700,
+     "output_tokens": 1200,
+     "output_tokens_details": {
+      "reasoning_tokens": 1100
+     }
+    }
+   },
+   "outcome": "unreadableAnswer"
+  },
+  {
+   "name": "half an answer",
+   "provider": "openai",
+   "status": 200,
+   "body": {
+    "id": "r",
+    "status": "completed",
+    "output": [
+     {
+      "type": "reasoning",
+      "summary": []
+     },
+     {
+      "type": "message",
+      "role": "assistant",
+      "content": [
+       {
+        "type": "output_text",
+        "text": "{\"changes\":[{\"line\":2,\"old\":\"کناب\",\"new\"",
+        "annotations": []
+       }
+      ]
+     }
+    ],
+    "usage": {
+     "input_tokens": 700,
+     "output_tokens": 1200,
+     "output_tokens_details": {
+      "reasoning_tokens": 1100
+     }
+    }
+   },
+   "outcome": "unreadableAnswer"
+  },
+  {
+   "name": "changes of the wrong shape are left out",
+   "provider": "openai",
+   "status": 200,
+   "body": {
+    "id": "r",
+    "status": "completed",
+    "output": [
+     {
+      "type": "reasoning",
+      "summary": []
+     },
+     {
+      "type": "message",
+      "role": "assistant",
+      "content": [
+       {
+        "type": "output_text",
+        "text": "{\"changes\":[{\"line\":\"2\",\"old\":\"a\",\"new\":\"b\"},{\"line\":1,\"old\":\"a\"},\"x\",{\"line\":2,\"old\":\"کناب\",\"new\":\"کتاب\"}]}",
+        "annotations": []
+       }
+      ]
+     }
+    ],
+    "usage": {
+     "input_tokens": 700,
+     "output_tokens": 1200,
+     "output_tokens_details": {
+      "reasoning_tokens": 1100
+     }
+    }
+   },
+   "outcome": "answered",
+   "changes": 1
+  },
+  {
+   "name": "a change",
+   "provider": "anthropic",
+   "status": 200,
+   "body": {
+    "type": "message",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "s"
+     },
+     {
+      "type": "text",
+      "text": "{\"changes\":[{\"line\":2,\"old\":\"کناب\",\"new\":\"کتاب\"}]}"
+     }
+    ],
+    "stop_reason": "end_turn",
+    "usage": {
+     "input_tokens": 700,
+     "cache_read_input_tokens": 0,
+     "cache_creation_input_tokens": 0,
+     "output_tokens": 1200
+    }
+   },
+   "outcome": "answered",
+   "changes": 1
+  },
+  {
+   "name": "nothing to change",
+   "provider": "anthropic",
+   "status": 200,
+   "body": {
+    "type": "message",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "s"
+     },
+     {
+      "type": "text",
+      "text": "{\"changes\":[]}"
+     }
+    ],
+    "stop_reason": "end_turn",
+    "usage": {
+     "input_tokens": 700,
+     "cache_read_input_tokens": 0,
+     "cache_creation_input_tokens": 0,
+     "output_tokens": 1200
+    }
+   },
+   "outcome": "answered",
+   "changes": 0
+  },
+  {
+   "name": "a cut-off answer, even if it can be read",
+   "provider": "anthropic",
+   "status": 200,
+   "body": {
+    "type": "message",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "s"
+     },
+     {
+      "type": "text",
+      "text": "{\"changes\":[{\"line\":2,\"old\":\"کناب\",\"new\":\"کتاب\"}]}"
+     }
+    ],
+    "stop_reason": "max_tokens",
+    "usage": {
+     "input_tokens": 700,
+     "cache_read_input_tokens": 0,
+     "cache_creation_input_tokens": 0,
+     "output_tokens": 1200
+    }
+   },
+   "outcome": "answerTooLong"
+  },
+  {
+   "name": "prose",
+   "provider": "anthropic",
+   "status": 200,
+   "body": {
+    "type": "message",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "s"
+     },
+     {
+      "type": "text",
+      "text": "I found one mistake."
+     }
+    ],
+    "stop_reason": "end_turn",
+    "usage": {
+     "input_tokens": 700,
+     "cache_read_input_tokens": 0,
+     "cache_creation_input_tokens": 0,
+     "output_tokens": 1200
+    }
+   },
+   "outcome": "unreadableAnswer"
+  },
+  {
+   "name": "half an answer",
+   "provider": "anthropic",
+   "status": 200,
+   "body": {
+    "type": "message",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "s"
+     },
+     {
+      "type": "text",
+      "text": "{\"changes\":[{\"line\":2,\"old\":\"کناب\",\"new\""
+     }
+    ],
+    "stop_reason": "end_turn",
+    "usage": {
+     "input_tokens": 700,
+     "cache_read_input_tokens": 0,
+     "cache_creation_input_tokens": 0,
+     "output_tokens": 1200
+    }
+   },
+   "outcome": "unreadableAnswer"
+  },
+  {
+   "name": "changes of the wrong shape are left out",
+   "provider": "anthropic",
+   "status": 200,
+   "body": {
+    "type": "message",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "s"
+     },
+     {
+      "type": "text",
+      "text": "{\"changes\":[{\"line\":\"2\",\"old\":\"a\",\"new\":\"b\"},{\"line\":1,\"old\":\"a\"},\"x\",{\"line\":2,\"old\":\"کناب\",\"new\":\"کتاب\"}]}"
+     }
+    ],
+    "stop_reason": "end_turn",
+    "usage": {
+     "input_tokens": 700,
+     "cache_read_input_tokens": 0,
+     "cache_creation_input_tokens": 0,
+     "output_tokens": 1200
+    }
+   },
+   "outcome": "answered",
+   "changes": 1
+  },
+  {
+   "name": "a change",
+   "provider": "gemini",
+   "status": 200,
+   "body": {
+    "id": "i",
+    "status": "completed",
+    "steps": [
+     {
+      "type": "thought",
+      "signature": "s"
+     },
+     {
+      "type": "model_output",
+      "content": [
+       {
+        "type": "text",
+        "text": "{\"changes\":[{\"line\":2,\"old\":\"کناب\",\"new\":\"کتاب\"}]}"
+       }
+      ]
+     }
+    ],
+    "usage": {
+     "total_input_tokens": 700,
+     "total_output_tokens": 200,
+     "total_thought_tokens": 1000,
+     "total_tokens": 1900
+    }
+   },
+   "outcome": "answered",
+   "changes": 1
+  },
+  {
+   "name": "nothing to change",
+   "provider": "gemini",
+   "status": 200,
+   "body": {
+    "id": "i",
+    "status": "completed",
+    "steps": [
+     {
+      "type": "thought",
+      "signature": "s"
+     },
+     {
+      "type": "model_output",
+      "content": [
+       {
+        "type": "text",
+        "text": "{\"changes\":[]}"
+       }
+      ]
+     }
+    ],
+    "usage": {
+     "total_input_tokens": 700,
+     "total_output_tokens": 200,
+     "total_thought_tokens": 1000,
+     "total_tokens": 1900
+    }
+   },
+   "outcome": "answered",
+   "changes": 0
+  },
+  {
+   "name": "a cut-off answer, even if it can be read",
+   "provider": "gemini",
+   "status": 200,
+   "body": {
+    "id": "i",
+    "status": "incomplete",
+    "steps": [
+     {
+      "type": "thought",
+      "signature": "s"
+     },
+     {
+      "type": "model_output",
+      "content": [
+       {
+        "type": "text",
+        "text": "{\"changes\":[{\"line\":2,\"old\":\"کناب\",\"new\":\"کتاب\"}]}"
+       }
+      ]
+     }
+    ],
+    "usage": {
+     "total_input_tokens": 700,
+     "total_output_tokens": 200,
+     "total_thought_tokens": 1000,
+     "total_tokens": 1900
+    }
+   },
+   "outcome": "answerTooLong"
+  },
+  {
+   "name": "prose",
+   "provider": "gemini",
+   "status": 200,
+   "body": {
+    "id": "i",
+    "status": "completed",
+    "steps": [
+     {
+      "type": "thought",
+      "signature": "s"
+     },
+     {
+      "type": "model_output",
+      "content": [
+       {
+        "type": "text",
+        "text": "I found one mistake."
+       }
+      ]
+     }
+    ],
+    "usage": {
+     "total_input_tokens": 700,
+     "total_output_tokens": 200,
+     "total_thought_tokens": 1000,
+     "total_tokens": 1900
+    }
+   },
+   "outcome": "unreadableAnswer"
+  },
+  {
+   "name": "half an answer",
+   "provider": "gemini",
+   "status": 200,
+   "body": {
+    "id": "i",
+    "status": "completed",
+    "steps": [
+     {
+      "type": "thought",
+      "signature": "s"
+     },
+     {
+      "type": "model_output",
+      "content": [
+       {
+        "type": "text",
+        "text": "{\"changes\":[{\"line\":2,\"old\":\"کناب\",\"new\""
+       }
+      ]
+     }
+    ],
+    "usage": {
+     "total_input_tokens": 700,
+     "total_output_tokens": 200,
+     "total_thought_tokens": 1000,
+     "total_tokens": 1900
+    }
+   },
+   "outcome": "unreadableAnswer"
+  },
+  {
+   "name": "changes of the wrong shape are left out",
+   "provider": "gemini",
+   "status": 200,
+   "body": {
+    "id": "i",
+    "status": "completed",
+    "steps": [
+     {
+      "type": "thought",
+      "signature": "s"
+     },
+     {
+      "type": "model_output",
+      "content": [
+       {
+        "type": "text",
+        "text": "{\"changes\":[{\"line\":\"2\",\"old\":\"a\",\"new\":\"b\"},{\"line\":1,\"old\":\"a\"},\"x\",{\"line\":2,\"old\":\"کناب\",\"new\":\"کتاب\"}]}"
+       }
+      ]
+     }
+    ],
+    "usage": {
+     "total_input_tokens": 700,
+     "total_output_tokens": 200,
+     "total_thought_tokens": 1000,
+     "total_tokens": 1900
+    }
+   },
+   "outcome": "answered",
+   "changes": 1
+  },
+  {
+   "name": "a change",
+   "provider": "custom",
+   "status": 200,
+   "body": {
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": "{\"changes\":[{\"line\":2,\"old\":\"کناب\",\"new\":\"کتاب\"}]}"
+      },
+      "finish_reason": "stop"
+     }
+    ],
+    "usage": {
+     "prompt_tokens": 700,
+     "completion_tokens": 1200,
+     "total_tokens": 1900
+    }
+   },
+   "outcome": "answered",
+   "changes": 1
+  },
+  {
+   "name": "nothing to change",
+   "provider": "custom",
+   "status": 200,
+   "body": {
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": "{\"changes\":[]}"
+      },
+      "finish_reason": "stop"
+     }
+    ],
+    "usage": {
+     "prompt_tokens": 700,
+     "completion_tokens": 1200,
+     "total_tokens": 1900
+    }
+   },
+   "outcome": "answered",
+   "changes": 0
+  },
+  {
+   "name": "a cut-off answer, even if it can be read",
+   "provider": "custom",
+   "status": 200,
+   "body": {
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": "{\"changes\":[{\"line\":2,\"old\":\"کناب\",\"new\":\"کتاب\"}]}"
+      },
+      "finish_reason": "length"
+     }
+    ],
+    "usage": {
+     "prompt_tokens": 700,
+     "completion_tokens": 1200,
+     "total_tokens": 1900
+    }
+   },
+   "outcome": "answerTooLong"
+  },
+  {
+   "name": "prose",
+   "provider": "custom",
+   "status": 200,
+   "body": {
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": "I found one mistake."
+      },
+      "finish_reason": "stop"
+     }
+    ],
+    "usage": {
+     "prompt_tokens": 700,
+     "completion_tokens": 1200,
+     "total_tokens": 1900
+    }
+   },
+   "outcome": "unreadableAnswer"
+  },
+  {
+   "name": "half an answer",
+   "provider": "custom",
+   "status": 200,
+   "body": {
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": "{\"changes\":[{\"line\":2,\"old\":\"کناب\",\"new\""
+      },
+      "finish_reason": "stop"
+     }
+    ],
+    "usage": {
+     "prompt_tokens": 700,
+     "completion_tokens": 1200,
+     "total_tokens": 1900
+    }
+   },
+   "outcome": "unreadableAnswer"
+  },
+  {
+   "name": "changes of the wrong shape are left out",
+   "provider": "custom",
+   "status": 200,
+   "body": {
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": "{\"changes\":[{\"line\":\"2\",\"old\":\"a\",\"new\":\"b\"},{\"line\":1,\"old\":\"a\"},\"x\",{\"line\":2,\"old\":\"کناب\",\"new\":\"کتاب\"}]}"
+      },
+      "finish_reason": "stop"
+     }
+    ],
+    "usage": {
+     "prompt_tokens": 700,
+     "completion_tokens": 1200,
+     "total_tokens": 1900
+    }
+   },
+   "outcome": "answered",
+   "changes": 1
+  },
+  {
+   "name": "a refusal",
+   "provider": "openai",
+   "status": 200,
+   "body": {
+    "id": "r",
+    "status": "completed",
+    "output": [
+     {
+      "type": "reasoning",
+      "summary": []
+     },
+     {
+      "type": "message",
+      "role": "assistant",
+      "content": [
+       {
+        "type": "refusal",
+        "refusal": "No."
+       }
+      ]
+     }
+    ],
+    "usage": {
+     "input_tokens": 700,
+     "output_tokens": 1200,
+     "output_tokens_details": {
+      "reasoning_tokens": 1100
+     }
+    }
+   },
+   "outcome": "answerRefused"
+  },
+  {
+   "name": "a refusal",
+   "provider": "anthropic",
+   "status": 200,
+   "body": {
+    "type": "message",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "s"
+     },
+     {
+      "type": "text",
+      "text": ""
+     }
+    ],
+    "stop_reason": "refusal",
+    "usage": {
+     "input_tokens": 700,
+     "cache_read_input_tokens": 0,
+     "cache_creation_input_tokens": 0,
+     "output_tokens": 1200
+    }
+   },
+   "outcome": "answerRefused"
+  },
+  {
+   "name": "thoughts and a code block around the answer",
+   "provider": "custom",
+   "status": 200,
+   "body": {
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": "<think>Line 2 {odd}</think>\n```json\n{\"changes\":[{\"line\":2,\"old\":\"کناب\",\"new\":\"کتاب\"}]}\n```"
+      },
+      "finish_reason": "stop"
+     }
+    ],
+    "usage": {
+     "prompt_tokens": 700,
+     "completion_tokens": 1200,
+     "total_tokens": 1900
+    }
+   },
+   "outcome": "answered",
+   "changes": 1
+  },
+  {
+   "name": "a wrong key",
+   "provider": "openai",
+   "status": 401,
+   "body": {
+    "error": {
+     "message": "Incorrect API key provided: sk-made-up",
+     "type": "invalid_request_error",
+     "code": "invalid_api_key"
+    }
+   },
+   "outcome": "wrongKey"
+  },
+  {
+   "name": "no credit",
+   "provider": "openai",
+   "status": 429,
+   "body": {
+    "error": {
+     "message": "You exceeded your current quota.",
+     "type": "insufficient_quota",
+     "code": "insufficient_quota"
+    }
+   },
+   "outcome": "noCredit"
+  },
+  {
+   "name": "no credit, newer code",
+   "provider": "openai",
+   "status": 429,
+   "body": {
+    "error": {
+     "message": "No credit.",
+     "type": "billing",
+     "code": "credit_balance_exhausted"
+    }
+   },
+   "outcome": "noCredit"
+  },
+  {
+   "name": "a spending limit",
+   "provider": "openai",
+   "status": 429,
+   "body": {
+    "error": {
+     "message": "Limit.",
+     "type": "billing",
+     "code": "project_spend_limit_exceeded"
+    }
+   },
+   "outcome": "limitReached"
+  },
+  {
+   "name": "a country without the service",
+   "provider": "openai",
+   "status": 403,
+   "body": {
+    "error": {
+     "message": "Country, region, or territory not supported",
+     "code": "unsupported_country_region_territory"
+    }
+   },
+   "outcome": "accessRefused"
+  },
+  {
+   "name": "too fast",
+   "provider": "openai",
+   "status": 429,
+   "body": {
+    "error": {
+     "message": "Rate limit reached.",
+     "type": "tokens",
+     "code": "rate_limit_exceeded"
+    }
+   },
+   "outcome": "busy tooManyRequests",
+   "retryAfter": "7"
+  },
+  {
+   "name": "a server problem",
+   "provider": "openai",
+   "status": 503,
+   "body": {
+    "error": {
+     "message": "Overloaded."
+    }
+   },
+   "outcome": "busy serverProblem"
+  },
+  {
+   "name": "a wrong key",
+   "provider": "anthropic",
+   "status": 401,
+   "body": {
+    "type": "error",
+    "error": {
+     "type": "authentication_error",
+     "message": "invalid x-api-key"
+    }
+   },
+   "outcome": "wrongKey"
+  },
+  {
+   "name": "no credit",
+   "provider": "anthropic",
+   "status": 402,
+   "body": {
+    "type": "error",
+    "error": {
+     "type": "billing_error",
+     "message": "Billing."
+    }
+   },
+   "outcome": "noCredit"
+  },
+  {
+   "name": "no credit, older answer",
+   "provider": "anthropic",
+   "status": 400,
+   "body": {
+    "type": "error",
+    "error": {
+     "type": "invalid_request_error",
+     "message": "Your credit balance is too low to access the API."
+    }
+   },
+   "outcome": "noCredit"
+  },
+  {
+   "name": "a spending limit",
+   "provider": "anthropic",
+   "status": 429,
+   "body": {
+    "type": "error",
+    "error": {
+     "type": "rate_limit_error",
+     "message": "Limit.",
+     "details": {
+      "error_code": "enforced_spend_limit_reached"
+     }
+    }
+   },
+   "outcome": "limitReached"
+  },
+  {
+   "name": "too fast",
+   "provider": "anthropic",
+   "status": 429,
+   "body": {
+    "type": "error",
+    "error": {
+     "type": "rate_limit_error",
+     "message": "Slow down."
+    }
+   },
+   "outcome": "busy tooManyRequests",
+   "retryAfter": "30"
+  },
+  {
+   "name": "overloaded",
+   "provider": "anthropic",
+   "status": 529,
+   "body": {
+    "type": "error",
+    "error": {
+     "type": "overloaded_error",
+     "message": "Overloaded"
+    }
+   },
+   "outcome": "busy serverProblem"
+  },
+  {
+   "name": "an unknown model",
+   "provider": "anthropic",
+   "status": 404,
+   "body": {
+    "type": "error",
+    "error": {
+     "type": "not_found_error",
+     "message": "model"
+    }
+   },
+   "outcome": "unknownModel"
+  },
+  {
+   "name": "a wrong key",
+   "provider": "gemini",
+   "status": 401,
+   "body": {
+    "error": {
+     "code": "authentication",
+     "message": "API key not valid."
+    }
+   },
+   "outcome": "wrongKey"
+  },
+  {
+   "name": "no credit",
+   "provider": "gemini",
+   "status": 402,
+   "body": {
+    "error": {
+     "code": "payment_required",
+     "message": "Pay."
+    }
+   },
+   "outcome": "noCredit"
+  },
+  {
+   "name": "the day's limit",
+   "provider": "gemini",
+   "status": 429,
+   "body": {
+    "error": {
+     "code": "quota_exceeded",
+     "message": "Quota."
+    }
+   },
+   "outcome": "limitReached"
+  },
+  {
+   "name": "too fast",
+   "provider": "gemini",
+   "status": 429,
+   "body": {
+    "error": {
+     "code": "rate_limit_exceeded",
+     "message": "Rate."
+    }
+   },
+   "outcome": "busy tooManyRequests"
+  },
+  {
+   "name": "anything else, without the key",
+   "provider": "custom",
+   "status": 418,
+   "body": {
+    "error": {
+     "message": "Bad key made-up-key here"
+    }
+   },
+   "outcome": "rejected Bad key … here"
+  },
+  {
+   "name": "an error that isn't JSON",
+   "provider": "custom",
+   "status": 502,
+   "body": "<html>",
+   "outcome": "busy serverProblem"
+  },
+  {
+   "name": "an answer that isn't JSON",
+   "provider": "custom",
+   "status": 200,
+   "body": "<html>",
+   "outcome": "unreadableAnswer"
+  }
+ ],
+ "addresses": [
+  [
+   "https://example.com/v1",
+   "https://example.com/v1"
+  ],
+  [
+   "example.com/v1/",
+   "https://example.com/v1"
+  ],
+  [
+   " https://example.com/v1/chat/completions ",
+   "https://example.com/v1"
+  ],
+  [
+   "http://localhost:11434/v1",
+   "http://localhost:11434/v1"
+  ],
+  [
+   "",
+   null
+  ],
+  [
+   "ftp://example.com",
+   null
+  ],
+  [
+   "https://name:secret@example.com/v1",
+   null
+  ],
+  [
+   "https://example.com/v1?key=x",
+   null
+  ],
+  [
+   "not an address",
+   null
+  ]
+ ],
+ "nearby": {
+  "localhost": true,
+  "127.0.0.1": true,
+  "192.168.1.20": true,
+  "10.0.0.4": true,
+  "172.20.0.1": true,
+  "172.40.0.1": false,
+  "studio.local": true,
+  "example.com": false,
+  "8.8.8.8": false,
+  "10.example.com": false,
+  "192.168.1.example.com": false
+ }
+}

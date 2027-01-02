@@ -73,13 +73,44 @@ with Barg from Finder.
   search it in other apps.
 - Reads Latin-script names and titles with the text recognition built into
   macOS or Windows.
+- Fixes more misread words with an online AI service, only if you ask it to
+  (see below).
 
 ## Your books stay on your computer
 
-Everything happens on your computer. Barg never uploads your books. It only
-downloads the reading models you choose, once each and after you agree, and new
-versions of itself from GitHub. It checks for those by itself only if you allow
-it.
+Converting a book happens entirely on your computer, and Barg doesn't upload
+your books. It only downloads the reading models you choose, once each and
+after you agree, and new versions of itself from GitHub. It checks for those by
+itself only if you allow it.
+
+There is one exception, and it's off unless you choose it. **Fix with AI…**, on
+a finished book, sends that book's text to an AI service you pick, and never
+the page images.
+
+## Fix with AI
+
+Every converted book has some misread words. An AI service can find many of
+them by reading the sentences. You can use OpenAI, Anthropic, Google Gemini (not
+tested yet) or another compatible service.
+
+- **You need your own API key**, and you pay the service directly. Before
+  anything is sent, Barg shows the service and, for the models it has tested,
+  the estimated cost for that book.
+- **Barg checks each change against the page image.** The ones the image
+  supports go into your book. The others are only listed as suggestions, for
+  you to accept or ignore.
+- **You can undo any change**, or all of them. The EPUB and the text you save
+  always match what you chose.
+- **You can stop and continue later.** Barg saves each page as it's checked and
+  each choice you make, so closing the app or a crash doesn't mean paying
+  again. At most the few pages being checked at that moment are lost. The
+  review, with the book's text, is saved only on your computer until you
+  remove it.
+- **Your key stays on your computer**, in the macOS Keychain or Windows
+  Credential Manager.
+
+What the service does with the text is up to its own policy, which Barg links
+to.
 
 ## What to expect
 

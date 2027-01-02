@@ -74,7 +74,7 @@ public struct Converter: Sendable {
         reader = .ketab(KetabPages(runtime: runtime))
     }
 
-    private var scorer: any LineScoring {
+    var scorer: any LineScoring {
         switch reader {
         case .bina(let recognizer): recognizer.reader
         case .ketab(let pages): pages

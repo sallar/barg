@@ -32,12 +32,14 @@ public enum PDFError: LocalizedError {
     case unreadable(URL)
     case encrypted(URL)
     case empty(URL)
+    case changed(URL)  // since it was converted
 
     public var errorDescription: String? {
         switch self {
         case .unreadable(let url): "“\(url.lastPathComponent)” isn’t a PDF that can be opened."
         case .encrypted(let url): "“\(url.lastPathComponent)” is password-protected."
         case .empty(let url): "“\(url.lastPathComponent)” has no pages."
+        case .changed(let url): "“\(url.lastPathComponent)” has changed since it was converted. Convert it again first."
         }
     }
 }
