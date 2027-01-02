@@ -69,7 +69,7 @@ SolidCompression=yes
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Messages]
-WelcomeLabel2=This will install [name/ver] on this PC.%n%nBarg turns Persian PDF books, scanned or digital, into right-to-left EPUB e-books. The first time you open it, Barg asks you to choose a reading model and downloads it (28 or 47 MB). Books are converted on this PC and never uploaded.
+WelcomeLabel2=This will install [name/ver] on this PC.%n%nBarg turns Persian PDF books, scanned or digital, into right-to-left EPUB e-books. The first time you open it, Barg asks you to choose a reading model and downloads it (28 or 47 MB). Books are converted on this PC, and nothing is uploaded unless you choose Fix with AI.
 FinishedLabel=Barg is installed. You can open it from the Start menu.%n%nThe first time, Barg asks you to choose a reading model to download. This happens only once.
 
 [Tasks]

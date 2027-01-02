@@ -741,9 +741,10 @@ spellings stay as printed. Words that older books join («وانتقام», «ر
 
 An optional step after a book is finished, in both apps. The reader picks an AI
 service and uses their own key; the service proposes corrections to the OCR
-text, and the page image decides which go in. Nothing is sent before they
-press **Send Text and Fix**, and only the recognised text is sent, never page
-images or the PDF. The Python prototype doesn't have it.
+text, and the page image decides which go in. None of the book's text is
+sent before they press **Send Text and Fix** (testing a key sends one made-up
+sentence), and never the page images or the PDF. The Python prototype doesn't
+have it.
 
 ```
 finished book ─► each page's text, lines numbered ─► the chosen service
@@ -871,7 +872,8 @@ real service:
   and in the app the same steps except stopping and putting fixes back, plus no
   credit, rate limits, removing a key, the smallest window, and Save As… plain
   text with the fixes in it. The book was read with Bina.
-- **Not checked:** a real service with these apps (the request formats follow
+- **Not checked:** the Mac app's button for removing a key, a real service with
+  these apps (the request formats follow
   the providers' documents, and Gemini was never called at all), Windows on
   x64 or Windows 10, Ketab with this feature in the Windows app, high contrast,
   screen readers, and a Windows build made by `build-release.ps1` or CI.
