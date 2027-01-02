@@ -74,7 +74,8 @@ public sealed class AIFixer(AIService service, AIModels? models = null, Func<Tim
             {
                 bool stopping = cancellation.IsCancellationRequested || problem is not null;
                 if (stopping) requests.Cancel();
-                while (!stopping && !isPaused && asking < limit && waiting.First is { } next)
+                // Pages are saved once checked, so those waiting for it count too: a crash can't lose more than `limit`.
+                while (!stopping && !isPaused && asking + toCheck.Count + checking < limit && waiting.First is { } next)
                 {
                     waiting.RemoveFirst();
                     asking++;

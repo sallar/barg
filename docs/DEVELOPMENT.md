@@ -826,7 +826,11 @@ to disk:
 
 - **A crash is the same as Stop.** The pages that are in the file are kept, and
   the others count as not checked, so **Check Them…** sends only those. What is
-  lost is at most the ten pages being asked about at that moment.
+  lost is at most ten pages: answers still waiting for their image check count
+  towards the ten pages at once, so a slow computer doesn't build up a queue of
+  paid but unsaved pages.
+- **Convert Again keeps the old review.** Fixing the new EPUB with AI starts a
+  second one, and opening the PDF offers the one worked on last.
 - **Continuing sends nothing.** It reads the file, and writes the EPUB again only
   if the last line about it isn't `isInBook` or the EPUB is gone.
 - **Run Again replaces a review only when its first page is done**, so a run that
@@ -901,18 +905,20 @@ book to OpenAI (GPT-6 Luna). All 31 requests succeeded in 46 seconds, and it
 cost $0.066 against an estimate of $0.06. Everything else was with a stand-in
 service on this computer and generated books:
 
-- **Mac:** the tests (51 in 5 suites), and in the app: choosing a service,
+- **Mac:** the tests (52 in 5 suites), and in the app: choosing a service,
   confirming, progress, stopping, reviewing, accepting, undoing one and all,
   putting fixes back, trying again after failed pages, a wrong key, and the
   corrected text in the saved EPUB, in light and dark.
-- **Windows 11 ARM64 (VM):** the tests (86 on the Windows target: 84 passed, and
+- **Windows 11 ARM64 (VM):** the tests (87 on the Windows target: 85 passed, and
   the two that read the synthetic book were skipped as it wasn't there),
   and in the app the same steps except stopping and putting fixes back, plus no
   credit, rate limits, removing a key, the smallest window, and Save As… plain
   text with the fixes in it. The book was read with Bina.
-- **Saved reviews, both apps:** ended by force after 12 of 30 pages, opened again,
-  continued, and the rest checked. The stand-in service counted the requests:
-  the second run sent only the 18 missing pages, and continuing sent none. Also
+- **Saved reviews, both apps:** ended in the middle of a 30-page run, both by
+  force and by closing the app normally, then opened again, continued, and the
+  rest checked. Each time the saved pages were all kept, ten requests were
+  unfinished, the next run sent only the missing pages, and continuing sent
+  nothing. Also
   undone changes after a restart, the question when the same PDF is opened, a
   missing PDF, removing a review, the smallest window, and dark mode.
 - **Not checked:** the Mac app's button for removing a key, Anthropic or Gemini

@@ -143,9 +143,9 @@ public sealed class AIFixTests
     }
 
     /// Scores a line by what the test says about it; everything else is equally likely.
-    sealed class Reader(Dictionary<string, double>? scores = null) : ISpellingReader
+    sealed class Reader(Dictionary<string, double>? scores = null, int delay = 0) : ISpellingReader
     {
-        public LineReader.Frames Read(PageImage page, Box box) => new(0, 0, []);
+        public LineReader.Frames Read(PageImage page, Box box) { Thread.Sleep(delay); return new(0, 0, []); }
         public double Score(LineReader.Frames frames, int[] text) => scores?.GetValueOrDefault(Scalars.String(text)) ?? 0;
     }
 
@@ -222,9 +222,9 @@ public sealed class AIFixTests
     static AIReview Book(int count) => new(Enumerable.Range(0, count).Select(i => Page($"{i} کناب")).ToList());
 
     static Task<AIRun> Run(AIReview review, Func<string, CancellationToken, Task<Canned>> answer, IReadOnlyList<int>? only = null,
-                           Action<AIProgress>? progress = null, ReviewFile? file = null, CancellationToken cancellation = default) =>
+                           Action<AIProgress>? progress = null, ReviewFile? file = null, Reader? reader = null, CancellationToken cancellation = default) =>
         new AIFixer(Service("openai", new(new Transport((_, body, token) => answer(body, token)))), pause: (_, _) => Task.CompletedTask)
-            .Run(review, only, 2, _ => Blank, new Reader(), file, progress ?? (_ => { }), cancellation);
+            .Run(review, only, 2, _ => Blank, reader ?? new Reader(), file, progress ?? (_ => { }), cancellation);
 
     static Task<AIRun> Run(AIReview review, Func<string, Canned> answer, IReadOnlyList<int>? only = null, ReviewFile? file = null) =>
         Run(review, (body, _) => Task.FromResult(answer(body)), only, file: file);
@@ -253,6 +253,19 @@ public sealed class AIFixTests
         var again = await Run(run.Review, body => { asked.Add(PageNumber(body)); return Answer(Fix); }, run.Unchecked);
         Same([3], asked);
         Assert.IsTrue(again.Unchecked.Count == 0 && again.Problem is null && again.Review.Applied == 6);
+    }
+
+    [TestMethod(DisplayName = "However slow the image check is, no more pages are unfinished than are asked about at once")]
+    public async Task SlowCheck()
+    {
+        int asked = 0, done = 0, unfinished = 0;  // all on the run's own task: this service answers at once
+        var run = await Run(Book(40), (_, _) =>
+        {
+            unfinished = Math.Max(unfinished, ++asked - done);
+            return Task.FromResult(Answer(Fix));
+        }, progress: p => done = p.PagesDone, reader: new Reader(delay: 5));
+        Assert.AreEqual(40, run.Review.Applied);
+        Assert.IsLessThanOrEqualTo(AIModels.Shared.RequestsAtOnce, unfinished);
     }
 
     [TestMethod(DisplayName = "A wrong key stops the run at once")]

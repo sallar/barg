@@ -69,7 +69,8 @@ public struct AIFixer: Sendable {
             while true {
                 let stopping = Task.isCancelled || run.problem != nil
                 if stopping { group.cancelAll() }
-                while !stopping, !isPaused, asking < limit, let index = waiting.first {
+                // Pages are saved once checked, so those waiting for it count too: a crash can't lose more than `limit`.
+                while !stopping, !isPaused, asking + toCheck.count + checking < limit, let index = waiting.first {
                     waiting.removeFirst()
                     asking += 1
                     group.addTask { .outcome(index, await service.ask(prompts[index])) }

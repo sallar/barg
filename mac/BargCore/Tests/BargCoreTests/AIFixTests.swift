@@ -122,7 +122,8 @@ struct AIFixTests {
     /// Scores a line by what the test says about it; everything else is equally likely.
     private struct Reader: LineScoring {
         var scores: [String: Double] = [:]
-        func frames(_ page: PageImage, box: Box) -> ReaderFrames { ReaderFrames(frames: 0, classes: 0, values: []) }
+        var delay = 0.0
+        func frames(_ page: PageImage, box: Box) -> ReaderFrames { Thread.sleep(forTimeInterval: delay); return ReaderFrames(frames: 0, classes: 0, values: []) }
         func score(_ lp: ReaderFrames, text: [Unicode.Scalar]) -> Double { scores[String(scalars: text)] ?? 0 }
     }
 
@@ -197,10 +198,10 @@ struct AIFixTests {
 
     private static func book(_ count: Int) -> AIReview { AIReview(original: (0..<count).map { page("\($0) کناب") }) }
 
-    private static func run(_ review: AIReview, pages: [Int]? = nil, file: ReviewFile? = nil, progress: (AIProgress) -> Void = { _ in },
+    private static func run(_ review: AIReview, pages: [Int]? = nil, file: ReviewFile? = nil, reader: Reader = Reader(), progress: (AIProgress) -> Void = { _ in },
                             _ answer: @escaping @Sendable (URLRequest) async throws -> (Int, Data, [String: String])) async throws -> AIFixer.Run {
         try await AIFixer(service: service("openai", Canned(answer: answer)), pause: { _ in }).run(
-            review, pages: pages, file: file, checksAtOnce: 2, image: { _ in blank }, reader: Reader(), progress: progress)
+            review, pages: pages, file: file, checksAtOnce: 2, image: { _ in blank }, reader: reader, progress: progress)
     }
 
     @Test("Every page is asked about, in any order, and the changes end up in page order")
@@ -226,6 +227,16 @@ struct AIFixTests {
         #expect(run.unchecked == [3] && run.problem == .unreadableAnswer && run.review.applied == 5)
         let again = try await Self.run(run.review, pages: run.unchecked) { #expect(Self.pageNumber($0) == 3); return Self.answer(Self.fix) }
         #expect(again.unchecked.isEmpty && again.problem == nil && again.review.applied == 6)
+    }
+
+    @Test("However slow the image check is, no more pages are unfinished than are asked about at once")
+    func slowCheck() async throws {
+        let count = Mutex((asked: 0, done: 0, unfinished: 0))
+        let run = try await Self.run(Self.book(40), reader: Reader(delay: 0.005), progress: { state in count.withLock { $0.done = state.pagesDone } }) { _ in
+            count.withLock { $0.asked += 1; $0.unfinished = max($0.unfinished, $0.asked - $0.done) }
+            return Self.answer(Self.fix)
+        }
+        #expect(run.review.applied == 40 && count.withLock { $0.unfinished } <= AIModels.shared.requestsAtOnce)
     }
 
     @Test("A wrong key stops the run at once")
