@@ -916,9 +916,10 @@ service on this computer and generated books:
   text with the fixes in it. The book was read with Bina.
 - **Saved reviews, both apps:** ended in the middle of a 30-page run, both by
   force and by closing the app normally, then opened again, continued, and the
-  rest checked. Each time the saved pages were all kept, ten requests were
-  unfinished, the next run sent only the missing pages, and continuing sent
-  nothing. Also
+  rest checked. Each time the saved pages were all kept, the next run sent only
+  the missing pages, and continuing sent nothing. Ten requests were unfinished
+  each time; the Mac app was ended by force only before waiting pages counted
+  towards the ten, and had 11. Also
   undone changes after a restart, the question when the same PDF is opened, a
   missing PDF, removing a review, the smallest window, and dark mode.
 - **Not checked:** the Mac app's button for removing a key, Anthropic or Gemini
