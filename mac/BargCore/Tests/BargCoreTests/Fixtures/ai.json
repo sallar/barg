@@ -160,6 +160,20 @@
    "old": "کناب",
    "new": "کتاب",
    "result": null
+  },
+  {
+   "name": "an invisible direction override",
+   "line": "این کناب خوب",
+   "old": "کناب",
+   "new": "‮کتاب",
+   "result": null
+  },
+  {
+   "name": "a zero-width non-joiner in the new text",
+   "line": "این کتابها خوب",
+   "old": "کتابها",
+   "new": "کتاب‌ها",
+   "result": "این کتاب‌ها خوب"
   }
  ],
  "answers": [

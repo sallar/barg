@@ -26,6 +26,8 @@
   <ItemGroup>
     <!-- The same word list the Mac app ships (CC BY-SA 4.0, see NOTICE.md). -->
     <EmbeddedResource Include="../../mac/BargCore/Sources/BargCore/Resources/wordfreq-fa.tsv" LogicalName="wordfreq-fa.tsv" Link="Resources/wordfreq-fa.tsv" />
+    <!-- The AI services, their prices and the tested prompt: the same file the Mac app ships. -->
+    <EmbeddedResource Include="../../mac/BargCore/Sources/BargCore/Resources/ai-models.json" LogicalName="ai-models.json" Link="Resources/ai-models.json" />
     <InternalsVisibleTo Include="BargCore.Tests" />
   </ItemGroup>
 

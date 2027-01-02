@@ -42,9 +42,11 @@ sealed partial class App : Application, IXamlMetadataProvider
         string? pdf = Environment.GetCommandLineArgs().Skip(1).FirstOrDefault(a => a.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase));
         var setups = Enum.GetValues<ReadingModel>().ToDictionary(model => model, model => new ModelSetup(new ModelStore(model)));
         var conversion = new Conversion();
+        var settings = AppSettings.Load();
+        var ai = new AISetup(settings.AI, settings.Save, new CredentialStore(), AIService.WebClient());
         var updates = new Updates(canQuit: () => !conversion.IsRunning,
                                   quit: () => window?.DispatcherQueue.TryEnqueue(window.Close));
-        window = new MainWindow(setups, conversion, AppSettings.Load(), updates, pdf);
+        window = new MainWindow(setups, conversion, settings, ai, updates, pdf);
         window.Closed += (_, _) => updates.Stop();
         window.Activate();
         updates.Start();
@@ -75,6 +77,7 @@ sealed class AppSettings
     public bool FastReader { get; set; }  // Bina only
     [JsonConverter(typeof(JsonStringEnumConverter<ReadingModel>))]
     public ReadingModel Reader { get; set; } = ReadingModel.Bina;
+    public AISettings AI { get; set; } = new();
 
     static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Barg", "settings.json");
 

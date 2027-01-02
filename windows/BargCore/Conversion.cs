@@ -20,14 +20,25 @@ public sealed class Conversion : IDisposable
     int generation;  // stage updates from an earlier run are dropped
     (Converter Converter, string Models, bool FastReader)? loaded;  // touched only by the one running conversion
 
+    Task? saving;
+    bool isSaving;
+
     public Phase Current { get; private set; } = new Phase.Idle();
-    public bool IsRunning => Current is Phase.Running;
+    /// "Fix with AI" at work on the finished book.
+    public FixRun? FixRun { get; private set; }
+    /// What "Fix with AI" did to the finished book, and what the user decided about it.
+    public Fixes? Fixes { get; private set; }
+    public bool IsReviewingFixes { get; private set; }
+    /// Why "Fix with AI" couldn't start, or its book couldn't be saved; the window shows it once.
+    public string? FixFailure { get; private set; }
+    public bool IsRunning => Current is Phase.Running || FixRun is not null;
     public event Action? Changed;
 
     public void Convert(string pdf, InstalledModels models, bool checkSpelling, bool fastReader)
     {
         if (IsRunning) return;
         int run = ++generation;
+        (Fixes, IsReviewingFixes) = (null, false);
         Set(new Phase.Running(new Run(pdf, checkSpelling)));
         cancellation = new CancellationTokenSource();
         var token = cancellation.Token;
@@ -48,7 +59,128 @@ public sealed class Conversion : IDisposable
         });
     }
 
-    public void Cancel() => cancellation?.Cancel();
+    public void Cancel()
+    {
+        cancellation?.Cancel();
+        if (FixRun is null) return;
+        FixRun = FixRun with { IsStopping = true };
+        Changed?.Invoke();
+    }
+
+    // MARK: Fix with AI
+
+    /// The finished book as "Fix with AI" needs it: its text as it was read. null when there's none, or
+    /// when the model that read it is gone: it checks the changes too.
+    public FixableBook? FixableBook => Current is Phase.Finished { Result: var result } && loaded is { } l
+        ? new FixableBook(result.Title, Fixes?.Review.Original ?? result.Pages, l.Converter.Model) : null;
+
+    /// Sends the book's text to `service`: all of it as it was read, or only the pages an earlier run missed.
+    public void Fix(AIService service, bool onlyUnchecked = false)
+    {
+        if (IsRunning || Current is not Phase.Finished { Pdf: var pdf }) return;
+        if (FixableBook is not { } book || loaded is not { Converter: var converter })
+        {
+            Fail("The reading model that read this book isn’t loaded any more. Convert the book again, then fix it.");
+            return;
+        }
+        var earlier = onlyUnchecked ? Fixes : null;
+        _ = RunFix(service, converter, pdf, earlier, earlier?.Review ?? new AIReview(book.Pages));
+    }
+
+    async Task RunFix(AIService service, Converter converter, string pdf, Fixes? earlier, AIReview review)
+    {
+        FixRun = new FixRun(service, DateTime.UtcNow);
+        cancellation = new CancellationTokenSource();
+        var token = cancellation.Token;
+        Changed?.Invoke();
+        try
+        {
+            var run = await Task.Run(() => converter.Fix(review, earlier?.Unchecked, pdf, new AIFixer(service), progress => Post(() =>
+            {
+                if (FixRun is null) return;
+                FixRun = FixRun with { Progress = progress };
+                Changed?.Invoke();
+            }), token));
+            FixRun = null;
+            // Nothing was checked: whatever was there before stays.
+            if (run.Unchecked.Count > 0 && run.Unchecked.Count == (earlier?.Unchecked.Count ?? AIModels.PagesToSend(review.Original)))
+            {
+                FixFailure = run.Problem?.Message;
+                Changed?.Invoke();
+                return;
+            }
+            double? cost = service.Model.Cost(run.Usage);
+            Fixes = new Fixes(run.Review, service, earlier is null ? cost : earlier.Cost + cost, run.Unchecked, run.Problem);
+            IsReviewingFixes = true;
+            Changed?.Invoke();
+            Save();
+        }
+        catch (Exception e)
+        {
+            FixRun = null;
+            Fail(e.Message);
+        }
+    }
+
+    public void SetApplied(bool isApplied, int change) => Review(r => r.SetApplied(isApplied, change));
+    public void UndoAllFixes() => Review(r => r.UndoAll());
+    public void PutBackFixes() => Review(r => r.ApplySupported());
+
+    void Review(Func<AIReview, AIReview> decide)
+    {
+        if (Fixes is null) return;
+        Fixes = Fixes with { Review = decide(Fixes.Review) };
+        Changed?.Invoke();
+        Save();
+    }
+
+    public void ReviewFixes(bool show)
+    {
+        IsReviewingFixes = show && Fixes is not null;
+        Changed?.Invoke();
+    }
+
+    public void DismissFixFailure() => FixFailure = null;
+
+    void Fail(string message)
+    {
+        FixFailure = message;
+        Changed?.Invoke();
+    }
+
+    /// Writes the reviewed text into the book. Clicks made while one save runs share the next.
+    void Save()
+    {
+        if (!isSaving) saving = SaveReview();
+    }
+
+    async Task SaveReview()
+    {
+        isSaving = true;
+        try
+        {
+            AIReview? saved = null;
+            while (Fixes is { Review: var review } && review != saved && Current is Phase.Finished { Result: var result, Pdf: var pdf })
+            {
+                saved = review;
+                try
+                {
+                    var corrected = await Task.Run(() => result.ReplacingText(review.Pages, pdf));
+                    if (Current is not Phase.Finished current || current.Result.Output != corrected.Output) return;  // another book by now
+                    Set(current with { Result = corrected });
+                }
+                catch (Exception e) { Fail(e is UnauthorizedAccessException ? "The EPUB couldn’t be saved. It may be open in another app." : e.Message); }
+            }
+        }
+        finally { isSaving = false; }
+    }
+
+    /// The finished book once the latest decisions about its changes are in it.
+    public async Task<ConversionResult?> SavedResult()
+    {
+        if (saving is not null) await saving;
+        return (Current as Phase.Finished)?.Result;
+    }
 
     public void Reset()
     {
@@ -107,6 +239,23 @@ public sealed class Conversion : IDisposable
         for (int n = 2; File.Exists(candidate); n++) candidate = Path.Combine(folder, $"{name} {n}.epub");
         return candidate;
     }
+}
+
+/// A run of "Fix with AI". `Progress` is null until the book's text is ready to send.
+public sealed record FixRun(AIService Service, DateTime Started)
+{
+    public AIProgress? Progress { get; init; }
+    public bool IsStopping { get; init; }
+}
+
+/// `Cost` is null when the model's prices aren't known.
+public sealed record Fixes(AIReview Review, AIService Service, double? Cost, List<int> Unchecked, AIError? Problem);
+
+/// What the AI screens need to know about the open book.
+public sealed record FixableBook(string Title, List<OcrPage> Pages, ReadingModel Reader)
+{
+    /// Pages with text: the others aren't sent.
+    public int PageCount { get; } = AIModels.PagesToSend(Pages);
 }
 
 /// The steps the window shows while converting.

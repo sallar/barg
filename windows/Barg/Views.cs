@@ -46,6 +46,17 @@ static class Ui
     /// The main action takes the keyboard focus, so Enter does it (Windows has no default button outside dialogs).
     public static void FocusWhenLoaded(Control control) => control.Loaded += (_, _) => control.Focus(FocusState.Programmatic);
 
+    /// The PDF's name over its progress.
+    public static TextBlock FileTitle(string pdf) => new()
+    {
+        Text = System.IO.Path.GetFileNameWithoutExtension(pdf),
+        Style = Styles.Get("SubtitleTextBlockStyle"),
+        TextAlignment = TextAlignment.Center,
+        TextWrapping = TextWrapping.Wrap,
+        MaxLines = 2,
+        MaxWidth = 400,
+    };
+
     /// A centred column that scrolls only when the window is too short for it.
     public static ScrollViewer Column(params UIElement[] children)
     {
@@ -81,7 +92,7 @@ sealed partial class DropWell : Grid
             Children =
             {
                 new FontIcon { Glyph = "", FontSize = 12, Style = Styles.Get("SecondaryIcon") },
-                new TextBlock { Text = "Books are converted on this PC and never uploaded.", Style = Styles.Get("SecondaryCaption") },
+                new TextBlock { Text = "Books are converted on this PC. Nothing is uploaded unless you choose Fix with AI.", Style = Styles.Get("SecondaryCaption") },
             },
         };
         Grid.SetRow(footer, 1);
@@ -191,7 +202,7 @@ sealed partial class SetupView : Grid
         {
             VerticalAlignment = VerticalAlignment.Center,
             Spacing = 4,
-            Children = { title, Ui.Text("Barg reads your Persian books with an OCR model that runs on this PC. Models aren’t part of the app: choose one and Barg downloads it once. Your books are never uploaded.", "SecondaryBody") },
+            Children = { title, Ui.Text("Barg reads your Persian books with an OCR model that runs on this PC. Models aren’t part of the app: choose one and Barg downloads it once. Your books stay on this PC unless you choose to fix them with AI.", "SecondaryBody") },
         };
         Grid.SetColumn(intro, 1);
         var welcome = new Grid
@@ -498,15 +509,7 @@ sealed partial class RunningView : Grid
         cancelButton.KeyboardAccelerators.Add(new KeyboardAccelerator { Key = VirtualKey.Escape });
         Children.Add(Ui.Column(
             new Cover(run.Pdf, 150),
-            new TextBlock
-            {
-                Text = System.IO.Path.GetFileNameWithoutExtension(run.Pdf),
-                Style = Styles.Get("SubtitleTextBlockStyle"),
-                TextAlignment = TextAlignment.Center,
-                TextWrapping = TextWrapping.Wrap,
-                MaxLines = 2,
-                MaxWidth = 400,
-            },
+            Ui.FileTitle(run.Pdf),
             new Border { Style = Styles.Get("Card"), Child = steps, Width = 400 },
             cancelButton));
     }
@@ -537,7 +540,7 @@ sealed partial class RunningView : Grid
 sealed partial class ResultView : Grid
 {
     public ResultView(Conversion.Phase.Finished finished, Action<string> open, Action<string> showInExplorer,
-                      Action<Conversion.Phase.Finished> saveAs, Action convertAnother)
+                      Action<Conversion.Phase.Finished> saveAs, Action fixWithAI, bool hasFixes, Action convertAnother)
     {
         var result = finished.Result;
         ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(320) });
@@ -596,6 +599,9 @@ sealed partial class ResultView : Grid
         var save = new Button { Content = "Save As…", HorizontalAlignment = HorizontalAlignment.Stretch };
         save.Click += (_, _) => saveAs(finished);
         ToolTipService.SetToolTip(save, "Save the book as plain text or Markdown too.");
+        var fix = new Button { Content = hasFixes ? "Review AI Fixes…" : "Fix with AI…", HorizontalAlignment = HorizontalAlignment.Stretch };
+        fix.Click += (_, _) => fixWithAI();
+        ToolTipService.SetToolTip(fix, "Correct misread words with an AI service you choose.");
         var another = new Button { Content = "Convert Another…", HorizontalAlignment = HorizontalAlignment.Stretch };
         another.Click += (_, _) => convertAnother();
         // One button a row: side by side, "Convert Another…" was cut off in 272 px. The cover is
@@ -609,12 +615,13 @@ sealed partial class ResultView : Grid
                 openButton,
                 explorer,
                 save,
+                fix,
                 another,
                 new TextBlock { Text = $"Converted in {Ui.Duration(finished.Duration)}", Style = Styles.Get("SecondaryCaption"), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) },
             },
         };
 
-        Children.Add(Ui.Column(new Cover(finished.Pdf, 140), new StackPanel { Spacing = 6, Children = { title, saved } }, stats, actions));
+        Children.Add(Ui.Column(new Cover(finished.Pdf, 100), new StackPanel { Spacing = 6, Children = { title, saved } }, stats, actions));
         var contents = Contents(result.Blocks);
         Grid.SetColumn(contents, 1);
         Children.Add(contents);

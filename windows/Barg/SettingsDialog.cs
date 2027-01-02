@@ -15,9 +15,12 @@ sealed partial class SettingsDialog : ContentDialog
     readonly AppSettings settings;
     readonly RadioButtons picker = new();  // the section header names it
     readonly ToggleSwitch fastReader;
+    /// The user wants to choose the AI service: the window shows that dialog next, since only one can be open.
+    public bool WantsAIService { get; private set; }
+
     readonly Dictionary<ReadingModel, (TextBlock Status, StackPanel Actions, Button Download)> cards = [];
 
-    public SettingsDialog(XamlRoot root, AppSettings settings, IReadOnlyDictionary<ReadingModel, ModelSetup> setups, Conversion conversion, Updates updates)
+    public SettingsDialog(XamlRoot root, AppSettings settings, IReadOnlyDictionary<ReadingModel, ModelSetup> setups, Conversion conversion, AISetup ai, Updates updates)
     {
         this.setups = setups;
         this.conversion = conversion;
@@ -75,6 +78,14 @@ sealed partial class SettingsDialog : ContentDialog
         var models = new StackPanel { Spacing = 8 };
         foreach (var model in Enum.GetValues<ReadingModel>()) models.Children.Add(ModelCard(setups[model]));
 
+        string? service = ai.Service is { } chosen ? chosen.Address is null ? $"{chosen.Model.Name}, {chosen.Provider.Name}" : chosen.Model.Name : null;
+        var chooseService = new Button { Content = service is null ? "Set Up…" : "Change…", VerticalAlignment = VerticalAlignment.Center };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(chooseService, service is null ? "Set up an AI service" : "Change the AI service");
+        chooseService.Click += (_, _) => { WantsAIService = true; Hide(); };
+        var fixWithAI = Setting(service ?? "No AI service yet",
+                                "After a book is converted, an AI service you choose can correct words the reading model misread. It gets the book’s text only when you start it.",
+                                chooseService);
+
         Content = new ScrollViewer
         {
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -89,6 +100,8 @@ sealed partial class SettingsDialog : ContentDialog
                     new Border { Style = Styles.Get("Card"), Child = picker },
                     reader,
                     models,
+                    Header("Fix with AI"),
+                    fixWithAI,
                     Header("Updates"),
                     automatic,
                     check,
@@ -194,7 +207,12 @@ sealed partial class SettingsDialog : ContentDialog
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(toggle, title);
         var control = toggle;
         control.Toggled += (_, _) => changed(control.IsOn);
-        Grid.SetColumn(toggle, 1);
+        return Setting(title, description, control);
+    }
+
+    static Border Setting(string title, string description, FrameworkElement control)
+    {
+        Grid.SetColumn(control, 1);
         return new Border
         {
             Style = Styles.Get("Card"),

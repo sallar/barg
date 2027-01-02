@@ -48,6 +48,15 @@ enum AIText {
         }
     }
 
+    /// Not control, private or invisible formatting characters (but the joiners are Persian spelling).
+    private static func belongsInBook(_ s: Unicode.Scalar) -> Bool {
+        switch s.properties.generalCategory {
+        case .control, .privateUse, .unassigned, .surrogate: false
+        case .format: s == SpellingCheck.zwnj || s.value == 0x200D
+        default: true
+        }
+    }
+
     /// Where a proposed change goes in `line` (offsets of Unicode scalars), and its new text. nil when it
     /// changes nothing, holds characters that don't belong in a book, or names anything but whole words
     /// that are in the line exactly once.
@@ -55,7 +64,7 @@ enum AIText {
         let old = searchable(Array(proposal.old.unicodeScalars)).scalars
         let new = Layout.collapseWhitespace(proposal.new)
         guard !old.isEmpty, !new.isEmpty, searchable(Array(new.unicodeScalars)).scalars != old,
-              new.unicodeScalars.allSatisfy({ ![.control, .privateUse, .unassigned, .surrogate].contains($0.properties.generalCategory) }) else { return nil }
+              new.unicodeScalars.allSatisfy(belongsInBook) else { return nil }
         let (text, places) = searchable(Array(line.unicodeScalars))
         var found: Int?
         for start in 0..<max(0, text.count - old.count + 1) where Array(text[start..<(start + old.count)]) == old {
