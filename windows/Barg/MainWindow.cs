@@ -115,7 +115,7 @@ sealed class MainWindow : Window
         };
         Content = root;
 
-        Size(720, 640, minimumWidth: 600, minimumHeight: 480);  // tall enough for the whole setup page
+        Size(720, 640, minimumWidth: 620, minimumHeight: 480);  // tall enough for the whole setup page, wide enough to compare AI services
         foreach (var s in setups.Values) s.Changed += Update;
         conversion.Changed += Update;
         Closed += (_, _) => conversion.Dispose();

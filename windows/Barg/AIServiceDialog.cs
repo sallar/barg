@@ -95,13 +95,13 @@ sealed partial class AIServiceDialog : ContentDialog
         ToolTipService.SetToolTip(test, "Sends one made-up sentence. It costs less than a cent.");
         test.Click += async (_, _) => await Test();
 
-        Grid.SetColumn(test, 1);
-        Grid.SetColumn(remove, 2);
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { test, remove } };
+        Grid.SetColumn(actions, 1);
         var keyRow = new Grid
         {
             ColumnSpacing = 8,
-            ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition { Width = GridLength.Auto } },
-            Children = { key, savedKey, test, remove },
+            ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } },
+            Children = { key, savedKey, actions },
         };
         Grid.SetColumn(resultText, 1);
         result = new Grid
@@ -160,7 +160,7 @@ sealed partial class AIServiceDialog : ContentDialog
         ("Misread Words Fixed", e => e.MisreadWordsFixedText),
         ("Changes That Are Right", e => e.ChangesRightText),
     ];
-    const double ColumnWidth = 88;
+    const double ColumnWidth = 82;  // leaves the longest tested name one line in the smallest window
 
     static Grid RowGrid()
     {
@@ -178,7 +178,7 @@ sealed partial class AIServiceDialog : ContentDialog
         {
             var title = Ui.Text(Columns[i].Title, "SecondaryCaption");
             (title.TextAlignment, title.VerticalAlignment) = (TextAlignment.Right, VerticalAlignment.Bottom);
-            title.Margin = new Thickness(8, 0, 0, 0);
+            title.Margin = new Thickness(4, 0, 0, 0);
             AutomationProperties.SetAccessibilityView(title, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);  // each row says its own
             Grid.SetColumn(title, i + 1);
             header.Children.Add(title);
@@ -194,16 +194,16 @@ sealed partial class AIServiceDialog : ContentDialog
     {
         var estimate = rowModel is null ? null
             : book is null ? setup.Models.TypicalEstimate(rowModel) : setup.Models.Estimate(rowModel, book.Pages, book.Reader);
-        var title = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { Ui.Text(name, "BodyStrongTextBlockStyle") } };
+        UIElement second = Ui.Text(detail, "SecondaryCaption");
         if (rowModel is { Suggested: true })
-            title.Children.Add(new Border { Style = Styles.Get("AccentTag"), VerticalAlignment = VerticalAlignment.Center, Child = new TextBlock { Text = "Suggested", Style = Styles.Get("AccentCaption") } });
+            second = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { second, new Border { Style = Styles.Get("AccentTag"), VerticalAlignment = VerticalAlignment.Center, Child = new TextBlock { Text = "Suggested", Style = Styles.Get("AccentCaption") } } } };
         var radio = new RadioButton
         {
             GroupName = "AIService",
             IsChecked = rowModel == selected,
             VerticalAlignment = VerticalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
-            Content = new StackPanel { Children = { title, Ui.Text(detail, "SecondaryCaption") } },
+            Content = new StackPanel { Children = { Ui.Text(name, "BodyStrongTextBlockStyle"), second } },
         };
         var grid = RowGrid();
         grid.Children.Add(radio);
@@ -329,6 +329,7 @@ sealed partial class AIServiceDialog : ContentDialog
         if (glyph is not null) (resultIcon.Glyph, resultIcon.Style) = (glyph, Styles.Get(style));
         resultText.Text = text;
         result.Visibility = Visibility.Visible;
+        UpdateLayout();  // the text's full height, or only its first line is scrolled to
         result.StartBringIntoView();
     }
 

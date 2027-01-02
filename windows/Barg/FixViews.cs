@@ -65,6 +65,13 @@ sealed partial class FixDialog : ContentDialog
         if (service.Provider.PolicyPages is [var policy, ..])
             content.Children.Add(new TextBlock { Inlines = { AIServiceDialog.Link($"How {service.Provider.Name} handles your text", policy) } });
         Content = new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        // The dialog gives the focus to "Change…" some time after Opened, and Enter would press that.
+        void StartOnPrimary(object sender, RoutedEventArgs e)
+        {
+            change.GotFocus -= StartOnPrimary;
+            (GetTemplateChild("PrimaryButton") as Button)?.Focus(FocusState.Programmatic);
+        }
+        change.GotFocus += StartOnPrimary;
     }
 
     static Grid Fact(string title, string value, Button? action = null)
@@ -74,10 +81,11 @@ sealed partial class FixDialog : ContentDialog
         var grid = new Grid
         {
             ColumnSpacing = 12,
-            ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition { Width = GridLength.Auto } },
+            ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } },
             Children = { new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Center }, text },
         };
         if (action is null) return grid;
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         Grid.SetColumn(action, 2);
         grid.Children.Add(action);
         return grid;
