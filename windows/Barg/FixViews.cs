@@ -19,15 +19,15 @@ sealed partial class FixDialog : ContentDialog
     /// The user wants another service instead.
     public bool WantsChange { get; private set; }
 
-    /// `replacesFixes`: a new run starts from the text as it was read, without the changes of the last one.
-    public FixDialog(XamlRoot root, AISetup setup, FixableBook book, AIService service, bool replacesFixes)
+    /// `isRest`: only the pages an earlier run missed; its changes stay. `replacesFixes`: a new run starts from the text as it was read, without the changes of the last one.
+    public FixDialog(XamlRoot root, AISetup setup, FixableBook book, AIService service, bool isRest, bool replacesFixes)
     {
         var estimate = setup.Models.Estimate(service.Model, book.Pages, book.Reader);
         bool isCustom = service.Address is not null;
         string pages = $"{book.PageCount:N0} {(book.PageCount == 1 ? "page" : "pages")}";
         string receiver = service.Address?.Host ?? service.Provider.Name;
         XamlRoot = root;
-        Title = "Fix This Book with AI";
+        Title = isRest ? "Fix the Remaining Pages with AI" : "Fix This Book with AI";
         PrimaryButtonText = "Send Text and Fix";
         CloseButtonText = "Cancel";
         DefaultButton = ContentDialogButton.Primary;
@@ -141,7 +141,7 @@ sealed partial class FixingView : Grid
             new StackPanel
             {
                 Spacing = 8,
-                Children = { stop, new TextBlock { Text = "Pages that are done stay fixed.", Style = Styles.Get("SecondaryCaption"), HorizontalAlignment = HorizontalAlignment.Center } },
+                Children = { stop, new TextBlock { Text = "Pages that are done are saved, even if you close Barg.", Style = Styles.Get("SecondaryCaption"), HorizontalAlignment = HorizontalAlignment.Center } },
             }));
     }
 
@@ -180,11 +180,12 @@ sealed partial class FixReviewView : Grid
             """),
     };
     readonly ContentControl empty = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-    readonly Button undoAll = new();
+    readonly Button undoAll = new(), again = new();
     Fixes fixes;
     List<object> shown = [];  // change ids: what's in a row is looked up, since it changes
 
-    public FixReviewView(Conversion conversion, Fixes fixes, Action runAgain)
+    /// `prepareFix` asks before a run: for the whole book again, or only the pages that weren't checked.
+    public FixReviewView(Conversion conversion, Fixes fixes, Action<bool> prepareFix)
     {
         this.conversion = conversion;
         this.fixes = fixes;
@@ -194,8 +195,11 @@ sealed partial class FixReviewView : Grid
 
         var title = new TextBlock { Text = "AI Fixes", Style = Styles.Get("SubtitleTextBlockStyle") };
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level1);
-        var again = new Button { Content = "Try Again" };
-        again.Click += (_, _) => conversion.Fix(this.fixes.Service, onlyUnchecked: true);
+        again.Click += (_, _) =>
+        {
+            if (this.fixes.Service is { } service) conversion.Fix(service, onlyUnchecked: true);
+            else prepareFix(true);
+        };
         missed.ActionButton = again;
         tabs.Items.Add(fixesTab);
         tabs.Items.Add(suggestionsTab);
@@ -227,13 +231,21 @@ sealed partial class FixReviewView : Grid
             else conversion.PutBackFixes();
         };
         var run = new Button { Content = "Run Again…" };
-        run.Click += (_, _) => runAgain();
-        var done = new Button { Content = "Done", Style = Styles.Get("AccentButtonStyle"), MinWidth = 96, HorizontalAlignment = HorizontalAlignment.Right };
+        run.Click += (_, _) => prepareFix(false);
+        var done = new Button { Content = "Done", Style = Styles.Get("AccentButtonStyle"), MinWidth = 96 };
         done.Click += (_, _) => conversion.ReviewFixes(false);
+        var saved = new TextBlock { Text = "Your review is saved as you go.", Style = Styles.Get("SecondaryCaption"), VerticalAlignment = VerticalAlignment.Center };
         var bar = new Border
         {
             Style = Styles.Get("BottomBar"),
-            Child = new Grid { Children = { new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { undoAll, run } }, done } },
+            Child = new Grid
+            {
+                Children =
+                {
+                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { undoAll, run } },
+                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, HorizontalAlignment = HorizontalAlignment.Right, Children = { saved, done } },
+                },
+            },
         };
         Grid.SetRow(bar, 2);
         Children.Add(bar);
@@ -247,10 +259,11 @@ sealed partial class FixReviewView : Grid
         fixes = latest;
         int applied = fixes.Review.Applied, supported = fixes.Review.Changes.Count(c => c.IsSupported);
         string cost = fixes.Cost is { } dollars ? $" for {AIEstimate.ActualCostText(dollars)}" : "";
-        summary.Text = $"{FixingView.Count(applied, "change", "changes")} in your book. Checked by {fixes.Service.Model.Name}{cost}.";
+        summary.Text = $"{FixingView.Count(applied, "change", "changes")} in your book. Checked by {fixes.Model}{cost}.";
         missed.IsOpen = fixes.Unchecked.Count > 0;
         missed.Title = $"{FixingView.Count(fixes.Unchecked.Count, "page wasn’t", "pages weren’t")} checked.";
-        missed.Message = fixes.Problem?.Message ?? "You stopped before they were done.";
+        missed.Message = fixes.Problem?.Message ?? (fixes.Service is null ? "The last run ended before they were done." : "You stopped before they were done.");
+        again.Content = fixes.Service is null ? "Check Them…" : "Try Again";
         fixesTab.Text = $"Fixes ({supported:N0})";
         suggestionsTab.Text = $"Suggestions ({fixes.Review.Changes.Count - supported:N0})";
         undoAll.Content = applied > 0 ? "Undo All" : "Put Back Fixes";

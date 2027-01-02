@@ -5,6 +5,7 @@ namespace BargCore;
 /// One PDF → EPUB conversion at a time, for the app's window; the EPUB is saved next to the PDF.
 /// Port of the Mac app's `Conversion`. `Changed` is raised on the thread that made this object
 /// (the window's UI thread in the app).
+/// `installed` gives a reading model on this PC, and whether its fast reader is chosen.
 public sealed class Conversion : IDisposable
 {
     public abstract record Phase
@@ -20,8 +21,19 @@ public sealed class Conversion : IDisposable
     int generation;  // stage updates from an earlier run are dropped
     (Converter Converter, string Models, bool FastReader)? loaded;  // touched only by the one running conversion
 
+    readonly ReviewStore store;
+    readonly Func<ReadingModel, (InstalledModels Models, bool FastReader)?> installed;
+    ReadingModel reader;  // of the finished book
+    ReviewFile? file;     // the finished book's review, once it has one
+    Task loading;
     Task? saving;
     bool isSaving;
+
+    public Conversion(ReviewStore store, Func<ReadingModel, (InstalledModels Models, bool FastReader)?> installed)
+    {
+        (this.store, this.installed) = (store, installed);
+        loading = LoadReviews();
+    }
 
     public Phase Current { get; private set; } = new Phase.Idle();
     /// "Fix with AI" at work on the finished book.
@@ -29,6 +41,7 @@ public sealed class Conversion : IDisposable
     /// What "Fix with AI" did to the finished book, and what the user decided about it.
     public Fixes? Fixes { get; private set; }
     public bool IsReviewingFixes { get; private set; }
+    public IReadOnlyList<SavedReview.Summary> Reviews { get; private set; } = [];
     /// Why "Fix with AI" couldn't start, or its book couldn't be saved; the window shows it once.
     public string? FixFailure { get; private set; }
     public bool IsRunning => Current is Phase.Running || FixRun is not null;
@@ -38,7 +51,7 @@ public sealed class Conversion : IDisposable
     {
         if (IsRunning) return;
         int run = ++generation;
-        (Fixes, IsReviewingFixes) = (null, false);
+        (Fixes, IsReviewingFixes, file, reader) = (null, false, null, models.Model);
         Set(new Phase.Running(new Run(pdf, checkSpelling)));
         cancellation = new CancellationTokenSource();
         var token = cancellation.Token;
@@ -69,38 +82,51 @@ public sealed class Conversion : IDisposable
 
     // MARK: Fix with AI
 
-    /// The finished book as "Fix with AI" needs it: its text as it was read. null when there's none, or
-    /// when the model that read it is gone: it checks the changes too.
-    public FixableBook? FixableBook => Current is Phase.Finished { Result: var result } && loaded is { } l
-        ? new FixableBook(result.Title, Fixes?.Review.Original ?? result.Pages, l.Converter.Model) : null;
+    /// The finished book as "Fix with AI" needs it: its text as it was read, or only the pages that weren't
+    /// checked. null when there's none, or when the model that read it is gone: it checks the changes too.
+    public FixableBook? FixableBook(bool onlyUnchecked)
+    {
+        if (Current is not Phase.Finished { Result: var result } || installed(reader) is null) return null;
+        var pages = Fixes?.Review.Original ?? result.Pages;
+        if (onlyUnchecked) pages = (Fixes?.Unchecked ?? []).Select(p => pages[p]).ToList();
+        return new FixableBook(result.Title, pages, reader);
+    }
 
     /// Sends the book's text to `service`: all of it as it was read, or only the pages an earlier run missed.
     public void Fix(AIService service, bool onlyUnchecked = false)
     {
-        if (IsRunning || Current is not Phase.Finished { Pdf: var pdf }) return;
-        if (FixableBook is not { } book || loaded is not { Converter: var converter })
+        if (IsRunning || Current is not Phase.Finished finished) return;
+        if (installed(reader) is not var (models, fastReader))
         {
-            Fail("The reading model that read this book isn’t loaded any more. Convert the book again, then fix it.");
+            Fail(MissingModel);
             return;
         }
         var earlier = onlyUnchecked ? Fixes : null;
-        _ = RunFix(service, converter, pdf, earlier, earlier?.Review ?? new AIReview(book.Pages));
+        _ = RunFix(service, models, fastReader, finished, earlier, earlier?.Review ?? new AIReview(Fixes?.Review.Original ?? finished.Result.Pages));
     }
 
-    async Task RunFix(AIService service, Converter converter, string pdf, Fixes? earlier, AIReview review)
+    public const string MissingModel = "The reading model that read this book isn’t on this PC any more. Choose it in Settings and download it, then try again.";
+
+    async Task RunFix(AIService service, InstalledModels models, bool fastReader, Phase.Finished finished, Fixes? earlier, AIReview review)
     {
+        string pdf = finished.Pdf;
         FixRun = new FixRun(service, DateTime.UtcNow);
         cancellation = new CancellationTokenSource();
         var token = cancellation.Token;
         Changed?.Invoke();
         try
         {
-            var run = await Task.Run(() => converter.Fix(review, earlier?.Unchecked, pdf, new AIFixer(service), progress => Post(() =>
+            var run = await Task.Run(() =>
             {
-                if (FixRun is null) return;
-                FixRun = FixRun with { Progress = progress };
-                Changed?.Invoke();
-            }), token));
+                var converter = LoadConverter(models, fastReader);
+                file ??= store.Start(finished.Result, pdf, reader, finished.Duration);
+                return converter.Fix(review, earlier?.Unchecked, pdf, new AIFixer(service), file, progress => Post(() =>
+                {
+                    if (FixRun is null) return;
+                    FixRun = FixRun with { Progress = progress };
+                    Changed?.Invoke();
+                }), token);
+            });
             FixRun = null;
             // Nothing was checked: whatever was there before stays.
             if (run.Unchecked.Count > 0 && run.Unchecked.Count == (earlier?.Unchecked.Count ?? AIModels.PagesToSend(review.Original)))
@@ -110,17 +136,70 @@ public sealed class Conversion : IDisposable
                 return;
             }
             double? cost = service.Model.Cost(run.Usage);
-            Fixes = new Fixes(run.Review, service, earlier is null ? cost : earlier.Cost + cost, run.Unchecked, run.Problem);
+            Fixes = new Fixes(run.Review, service.Model.Name, service, earlier is null ? cost : earlier.Cost + cost, run.Unchecked, run.Problem);
             IsReviewingFixes = true;
             Changed?.Invoke();
             Save();
+            loading = LoadReviews();
         }
         catch (Exception e)
         {
+            // The pages that were checked before it failed are saved.
+            try { if (file is not null) await Show(file.Path, pdf); }
+            catch (Exception) { }
             FixRun = null;
             Fail(e.Message);
+            loading = LoadReviews();
         }
     }
+
+    // MARK: Saved reviews
+
+    async Task LoadReviews()
+    {
+        Reviews = await Task.Run(store.List);
+        Changed?.Invoke();
+    }
+
+    /// The saved review of this PDF: nobody should pay twice by accident.
+    public async Task<SavedReview.Summary?> FindReview(string pdf)
+    {
+        await loading;
+        return await Task.Run(() => ReviewStore.Find(pdf, Reviews));
+    }
+
+    /// Goes on with a saved review. `pdf` is where its PDF is now, if the user opened that.
+    public async Task Resume(SavedReview.Summary review, string? pdf = null)
+    {
+        if (IsRunning) return;
+        if (saving is not null) await saving;
+        try { await Show(review.Path, pdf); }
+        catch (Exception e) { Fail(e.Message); }
+    }
+
+    async Task Show(string path, string? pdf)
+    {
+        var open = await Task.Run(() => ReviewStore.Open(path, pdf));
+        var saved = open.Saved;
+        if (Current is Phase.Running) return;
+        Fixes = new Fixes(saved.Review, saved.Model, null, saved.Cost, saved.Unchecked, null);
+        (reader, file, IsReviewingFixes) = (saved.Reader, open.File, true);
+        Set(new Phase.Finished(open.Result, open.Pdf, TimeSpan.FromSeconds(saved.Book.Seconds)));
+        if (!open.IsInBook) Save();
+    }
+
+    public void Remove(SavedReview.Summary review)
+    {
+        try
+        {
+            ReviewStore.Remove(review.Path);
+            Reviews = Reviews.Where(r => r.Path != review.Path).ToList();
+            Changed?.Invoke();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Fail(e.Message); }
+    }
+
+    // MARK: Decisions
 
     public void SetApplied(bool isApplied, int change) => Review(r => r.SetApplied(isApplied, change));
     public void UndoAllFixes() => Review(r => r.UndoAll());
@@ -130,6 +209,7 @@ public sealed class Conversion : IDisposable
     {
         if (Fixes is null) return;
         Fixes = Fixes with { Review = decide(Fixes.Review) };
+        file?.Decide(Fixes.Review);
         Changed?.Invoke();
         Save();
     }
@@ -151,6 +231,7 @@ public sealed class Conversion : IDisposable
     /// Writes the reviewed text into the book. Clicks made while one save runs share the next.
     void Save()
     {
+        if (file?.TakeFailure() is { } failure) Fail($"Barg can’t save this review, so it’ll be lost when you close Barg. {failure}");
         if (!isSaving) saving = SaveReview();
     }
 
@@ -168,6 +249,7 @@ public sealed class Conversion : IDisposable
                     var corrected = await Task.Run(() => result.ReplacingText(review.Pages, pdf));
                     if (Current is not Phase.Finished current || current.Result.Output != corrected.Output) return;  // another book by now
                     Set(current with { Result = corrected });
+                    if (Fixes?.Review == review) file?.SavedBook();
                 }
                 catch (Exception e) { Fail(e is UnauthorizedAccessException ? "The EPUB couldn’t be saved. It may be open in another app." : e.Message); }
             }
@@ -248,8 +330,9 @@ public sealed record FixRun(AIService Service, DateTime Started)
     public bool IsStopping { get; init; }
 }
 
+/// `Model` checked the book last. `Service` is asked for the rest; null for a review from before Barg was opened.
 /// `Cost` is null when the model's prices aren't known.
-public sealed record Fixes(AIReview Review, AIService Service, double? Cost, List<int> Unchecked, AIError? Problem);
+public sealed record Fixes(AIReview Review, string Model, AIService? Service, double? Cost, List<int> Unchecked, AIError? Problem);
 
 /// What the AI screens need to know about the open book.
 public sealed record FixableBook(string Title, List<OcrPage> Pages, ReadingModel Reader)

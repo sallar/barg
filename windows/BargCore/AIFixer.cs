@@ -27,9 +27,9 @@ public sealed class AIFixer(AIService service, AIModels? models = null, Func<Tim
     }
 
     /// `checksAtOnce` limits the image checks, which use the processor; the requests mostly wait.
-    /// `cancellation` stops the run and returns what was finished.
+    /// Each page goes into `file` as soon as it's checked. `cancellation` stops the run and returns what was finished.
     internal async Task<AIRun> Run(AIReview review, IReadOnlyList<int>? only, int checksAtOnce, Func<int, PageImage> image, ISpellingReader reader,
-                                   Action<AIProgress> progress, CancellationToken cancellation)
+                                   ReviewFile? file, Action<AIProgress> progress, CancellationToken cancellation)
     {
         var pages = review.Original;
         var prompts = pages.Select(AIText.Prompt).ToList();
@@ -47,6 +47,7 @@ public sealed class AIFixer(AIService service, AIModels? models = null, Func<Tim
         bool isPaused = false;
         AIError? problem = null;
         using var requests = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        file?.Begin(service.Model.Name, startsOver: only is null);
         progress(state);
 
         void Fail(int page, AIError error)
@@ -97,6 +98,7 @@ public sealed class AIFixer(AIService service, AIModels? models = null, Func<Tim
                     case Event.Checked { Page: var page, Changes: var changes }:
                         checking--;
                         found[page] = changes;
+                        file?.Add(changes, page, service.Model.Cost(state.Usage));
                         int fixes = changes.Count(c => c.IsSupported);
                         state = state with { PagesDone = state.PagesDone + 1, Fixes = state.Fixes + fixes, Suggestions = state.Suggestions + changes.Count - fixes };
                         progress(state);
@@ -137,6 +139,7 @@ public sealed class AIFixer(AIService service, AIModels? models = null, Func<Tim
             throw;
         }
 
+        file?.End(service.Model.Cost(state.Usage));
         var missed = wanted.Where(p => !found.ContainsKey(p)).ToList();
         bool wasCancelled = cancellation.IsCancellationRequested && missed.Count > 0;
         if (!wasCancelled) problem ??= failed.Values.FirstOrDefault();

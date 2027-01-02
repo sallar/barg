@@ -39,7 +39,7 @@ sealed class MainWindow : Window
     RunningView? runningView;
     FixingView? fixingView;
     FixReviewView? reviewView;
-    DropWell? idleWell;
+    IdleView? idleView;
     string? waitingPdf;  // opened before the model was checked
     bool wasRunning;
     bool saving;
@@ -127,8 +127,7 @@ sealed class MainWindow : Window
         if (setup.Models is not null && waitingPdf is { } pdf)
         {
             waitingPdf = null;
-            Convert(pdf);  // raises Changed, which comes back here
-            return;
+            Open(pdf);
         }
 
         switch (setup.Current)
@@ -187,7 +186,8 @@ sealed class MainWindow : Window
                 reviewView!.Update(fixes);
                 break;
             case Conversion.Phase.Idle:
-                Show(Screen.Idle, () => idleWell = new DropWell(EmptyPrompt(), targeted: false));
+                Show(Screen.Idle, () => idleView = new IdleView(EmptyPrompt(), review => _ = conversion.Resume(review), RemoveReview));
+                idleView!.Update(conversion.Reviews);
                 break;
             case Conversion.Phase.Running { Run: var run }:
                 Show(Screen.Running, () => runningView = new RunningView(run, conversion.Cancel));
@@ -197,7 +197,7 @@ sealed class MainWindow : Window
                 if (finished.Result != shownResult) shown = null;  // its text was reviewed, which can change headings too
                 shownResult = finished.Result;
                 Show(Screen.Finished, () => new ResultView(finished, OpenBook, ShowInExplorer, SaveAs,
-                                                           conversion.Fixes is null ? FixWithAI : () => conversion.ReviewFixes(true), conversion.Fixes is not null, ChoosePdf));
+                                                           conversion.Fixes is null ? () => FixWithAI(isRest: false) : () => conversion.ReviewFixes(true), conversion.Fixes is not null, ChoosePdf));
                 break;
             case Conversion.Phase.Failed failed:
                 Show(Screen.Failed, () => new DropWell(FailedPrompt(failed), targeted: false));
@@ -217,7 +217,29 @@ sealed class MainWindow : Window
         if (setup.Models is null || conversion.IsRunning) return;
         var picker = new FileOpenPicker(AppWindow.Id) { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
         picker.FileTypeFilter.Add(".pdf");
-        if (await picker.PickSingleFileAsync() is { } file) Convert(file.Path);
+        if (await picker.PickSingleFileAsync() is { } file) Open(file.Path);
+    }
+
+    /// Converts a PDF, unless Barg still has a review of it: then the user chooses.
+    async void Open(string pdf)
+    {
+        if (await conversion.FindReview(pdf) is { } review)
+        {
+            var dialog = new ContentDialog
+            {
+                XamlRoot = Content.XamlRoot,
+                Title = $"Continue the Review of “{review.Title}”?",
+                Content = "You’ve fixed this book with AI before. Barg saved the changes, so you don’t have to pay for them again.",
+                PrimaryButtonText = "Continue Review",
+                SecondaryButtonText = "Convert Again",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Primary,
+            };
+            var answer = await Ask(dialog);
+            if (answer == ContentDialogResult.Primary) await conversion.Resume(review, pdf);
+            if (answer != ContentDialogResult.Secondary) return;
+        }
+        Convert(pdf);
     }
 
     void Convert(string pdf)
@@ -264,25 +286,40 @@ sealed class MainWindow : Window
     }
 
     /// The provider first when nothing is set up yet, then what the run sends and costs. Nothing is sent before that.
-    async void FixWithAI()
+    /// `isRest`: only the pages an earlier run missed.
+    async void FixWithAI(bool isRest)
     {
-        if (conversion.FixableBook is not { } book)
+        if (conversion.FixableBook(onlyUnchecked: isRest) is not { } book)
         {
-            await Ask(Message("Fix with AI", "The reading model that read this book isn’t loaded any more. Convert the book again, then fix it."));
+            await Ask(Message("Fix with AI", Conversion.MissingModel));
             return;
         }
         if (ai.Service is null && !await ChooseService(book, "Continue")) return;
         while (ai.Service is { } service)
         {
-            var dialog = new FixDialog(Content.XamlRoot, ai, book, service, replacesFixes: conversion.Fixes is not null);
+            var dialog = new FixDialog(Content.XamlRoot, ai, book, service, isRest, replacesFixes: conversion.Fixes is not null && !isRest);
             if (await Ask(dialog) == ContentDialogResult.Primary)
             {
-                conversion.Fix(service);
+                conversion.Fix(service, onlyUnchecked: isRest);
                 return;
             }
             if (!dialog.WantsChange) return;
             await ChooseService(book, "Continue");
         }
+    }
+
+    async void RemoveReview(SavedReview.Summary review)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Content.XamlRoot,
+            Title = $"Remove the Review of “{review.Title}”?",
+            Content = "This can’t be undone. The EPUB stays as it is, but to review its changes you’d have to pay for a new run.",
+            PrimaryButtonText = "Remove",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+        };
+        if (await Ask(dialog) == ContentDialogResult.Primary) conversion.Remove(review);
     }
 
     // MARK: Drag and drop
@@ -308,7 +345,7 @@ sealed class MainWindow : Window
     {
         ShowTargeted(false);
         if (!CanDrop || !e.DataView.Contains(StandardDataFormats.StorageItems)) return;
-        if ((await e.DataView.GetStorageItemsAsync()).FirstOrDefault(IsPdf) is StorageFile file) Convert(file.Path);
+        if ((await e.DataView.GetStorageItemsAsync()).FirstOrDefault(IsPdf) is StorageFile file) Open(file.Path);
     }
 
     static bool IsPdf(IStorageItem item) => item is StorageFile && item.Path.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
@@ -316,10 +353,10 @@ sealed class MainWindow : Window
     /// The empty window's well lights up; over a finished book or an error, the same well covers it.
     void ShowTargeted(bool targeted)
     {
-        if (shown == Screen.Idle && idleWell is not null)
+        if (shown == Screen.Idle && idleView is not null)
         {
-            idleWell.Targeted = targeted;
-            idleWell.Prompt = targeted ? DropPrompt() : EmptyPrompt();
+            idleView.Well.Targeted = targeted;
+            idleView.Well.Prompt = targeted ? DropPrompt() : EmptyPrompt();
         }
         else dropOverlay.Visibility = targeted && shown is Screen.Finished or Screen.Failed ? Visibility.Visible : Visibility.Collapsed;
     }

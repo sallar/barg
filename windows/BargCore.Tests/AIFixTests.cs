@@ -222,11 +222,12 @@ public sealed class AIFixTests
     static AIReview Book(int count) => new(Enumerable.Range(0, count).Select(i => Page($"{i} کناب")).ToList());
 
     static Task<AIRun> Run(AIReview review, Func<string, CancellationToken, Task<Canned>> answer, IReadOnlyList<int>? only = null,
-                           Action<AIProgress>? progress = null, CancellationToken cancellation = default) =>
+                           Action<AIProgress>? progress = null, ReviewFile? file = null, CancellationToken cancellation = default) =>
         new AIFixer(Service("openai", new(new Transport((_, body, token) => answer(body, token)))), pause: (_, _) => Task.CompletedTask)
-            .Run(review, only, 2, _ => Blank, new Reader(), progress ?? (_ => { }), cancellation);
+            .Run(review, only, 2, _ => Blank, new Reader(), file, progress ?? (_ => { }), cancellation);
 
-    static Task<AIRun> Run(AIReview review, Func<string, Canned> answer, IReadOnlyList<int>? only = null) => Run(review, (body, _) => Task.FromResult(answer(body)), only);
+    static Task<AIRun> Run(AIReview review, Func<string, Canned> answer, IReadOnlyList<int>? only = null, ReviewFile? file = null) =>
+        Run(review, (body, _) => Task.FromResult(answer(body)), only, file: file);
 
     [TestMethod(DisplayName = "Every page is asked about, in any order, and the changes end up in page order")]
     public async Task WholeBook()
@@ -301,6 +302,168 @@ public sealed class AIFixTests
         Assert.IsGreaterThan(0, run.Unchecked.Count);
         Assert.AreEqual(40, run.Review.Applied + run.Unchecked.Count);
     }
+
+    // MARK: Saved reviews
+
+    static string SavedFixture => Path.Combine(AppContext.BaseDirectory, "Fixtures", "review.jsonl");
+
+    /// Runs a test in a folder of its own, with a PDF in it.
+    static async Task InFolder(Func<string, string, Task> test)
+    {
+        string folder = Directory.CreateTempSubdirectory().FullName, pdf = Path.Combine(folder, "کتاب.pdf");
+        try
+        {
+            File.WriteAllBytes(pdf, EmptyPdf());
+            await test(folder, pdf);
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    static ReviewFile Start(ReviewStore store, AIReview book, string folder, string pdf) =>
+        store.Start(new ConversionResult(Path.Combine(folder, "book.epub"), "کتاب", book.Original, [], new Cleanup(), 1, 2), pdf, ReadingModel.Bina, TimeSpan.FromSeconds(3));
+
+    [TestMethod(DisplayName = "A saved review is read the same as on the Mac, without the line a crash cut off")]
+    public void SavedReviewFixture()
+    {
+        var saved = SavedReview.Read(SavedFixture)!;
+        Same([0, 1, 1, 2], saved.Review.Changes.Select(c => c.Page));
+        Same(["کتاب", "مرد", "کتاب", "کتاب"], saved.Review.Changes.Select(c => c.New));
+        Same([true, false, true, true], saved.Review.Changes.Select(c => c.IsSupported));
+        Same([-8, null, 2, 0.5], saved.Review.Changes.Select(c => c.ImageDelta));
+        Same([false, true, false, true], saved.Review.Changes.Select(c => c.IsApplied));
+        Same(["یک کناب خوب", "دو کناب و یک مرد", "سه کتاب", "چهار کناب", null, "شش کناب"], saved.Review.Pages.Select(p => p.Lines.FirstOrDefault()?.Text));
+        Same([5], saved.Unchecked);
+        Assert.AreEqual(("Second Model", false, ReadingModel.Ketab), (saved.Model, saved.IsInBook, saved.Reader));
+        Assert.AreEqual(0.04, saved.Cost!.Value, 1e-9);
+        Assert.AreEqual(("/books/b.pdf", "/books/b.epub"), (saved.Pdf, saved.Epub));
+        Assert.AreEqual(("کتاب آزمایشی", 61.5, 1), (saved.Book.Title, saved.Book.Seconds, saved.Corrections.Count));
+        var summary = saved.Summarized();
+        Assert.AreEqual((3, 1, 1, 5), (summary.Fixes, summary.Suggestions, summary.Unchecked, summary.PageCount));
+    }
+
+    [TestMethod(DisplayName = "A review that was closed goes on with the same changes, decisions and cost, and no page is paid for twice")]
+    public Task Continuing() => InFolder(async (folder, pdf) =>
+    {
+        var store = new ReviewStore(Path.Combine(folder, "Reviews"));
+        var file = Start(store, Book(20), folder, pdf);
+        Assert.IsEmpty(store.List());  // nothing is kept before a page is checked
+
+        var first = await Run(Book(20), async (body, token) =>
+        {
+            await Task.Delay(Random.Shared.Next(6), token);
+            return PageNumber(body) % 5 == 4 ? new(200, "{}") : Answer(Fix);
+        }, file: file);
+        Same([4, 9, 14, 19], first.Unchecked);
+        var review = first.Review.SetApplied(false, 3);
+        file.Decide(review);
+
+        var summary = store.List().Single();
+        Assert.AreEqual((4, 16), (summary.Unchecked, summary.Fixes));
+        var open = ReviewStore.Open(summary.Path);
+        double? Cost(AIRun run) => Service("openai", NotSent).Model.Cost(run.Usage);
+        Same(review.Changes, open.Saved.Review.Changes);
+        Same(first.Unchecked, open.Saved.Unchecked);
+        Assert.IsFalse(open.IsInBook);
+        Assert.IsNotNull(open.Saved.Cost);
+        Assert.AreEqual(Cost(first), open.Saved.Cost);
+        Same(review.Pages.Select(p => p.Lines[0].Text), open.Result.Pages.Select(p => p.Lines[0].Text));
+        Assert.AreEqual("کتاب", open.Result.Title);
+
+        var asked = new ConcurrentBag<int>();
+        var second = await Run(open.Saved.Review, body => { asked.Add(PageNumber(body)); return Answer(Fix); }, open.Saved.Unchecked, open.File);
+        Same([4, 9, 14, 19], asked.Order());
+        File.WriteAllText(open.Result.Output, "");
+        open.File.SavedBook();
+        open = ReviewStore.Open(summary.Path);
+        Same(second.Review.Changes, open.Saved.Review.Changes);
+        Assert.IsTrue(open.Saved.Unchecked.Count == 0 && open.IsInBook && !open.Saved.Review.Changes[3].IsApplied);
+        Assert.AreEqual(19, open.Saved.Review.Applied);
+        Assert.AreEqual((Cost(first) + Cost(second))!.Value, open.Saved.Cost!.Value, 1e-12);
+        Assert.DoesNotContain("made-up-key", File.ReadAllText(summary.Path));
+        ReviewStore.Remove(summary.Path);
+        Assert.IsEmpty(store.List());
+    });
+
+    [TestMethod(DisplayName = "A new run replaces the saved one only once it has checked a page")]
+    public Task RunAgainSaved() => InFolder(async (folder, pdf) =>
+    {
+        var book = Book(3);
+        var file = Start(new ReviewStore(folder), book, folder, pdf);
+        var review = (await Run(book, _ => Answer(Fix), file: file)).Review;
+        await Run(book, _ => new(401, "{}"), file: file);
+        review = review.UndoAll();
+        file.Decide(review);
+        Same(review.Changes, SavedReview.Read(file.Path)!.Review.Changes);
+        await Run(book, _ => Answer(), file: file);
+        Assert.IsEmpty(SavedReview.Read(file.Path)!.Review.Changes);
+    });
+
+    [TestMethod(DisplayName = "A review is found by its PDF's content, and says so when the PDF is gone or another")]
+    public Task FindingReviews() => InFolder(async (folder, pdf) =>
+    {
+        var store = new ReviewStore(Path.Combine(folder, "Reviews"));
+        await Run(Book(1), _ => Answer(), file: Start(store, Book(1), folder, pdf));
+        var list = store.List();
+        string moved = Path.Combine(folder, "moved.pdf"), other = Path.Combine(folder, "other.pdf");
+        File.Move(pdf, moved);
+        File.WriteAllText(other, "another");
+        Assert.AreEqual(list[0], ReviewStore.Find(moved, list));
+        Assert.IsNull(ReviewStore.Find(other, list));
+        Assert.ThrowsExactly<ReviewException>(() => ReviewStore.Open(list[0].Path));
+        Assert.ThrowsExactly<PdfException>(() => ReviewStore.Open(list[0].Path, other));
+        var open = ReviewStore.Open(list[0].Path, moved);
+        Assert.AreEqual((moved, "moved.epub", false), (open.Pdf, Path.GetFileName(open.Result.Output), open.IsInBook));
+        Assert.AreEqual(moved, SavedReview.Read(list[0].Path)?.Pdf);
+    });
+
+    [TestMethod(DisplayName = "Files that aren't a whole review are left alone")]
+    public Task UnreadableReviews() => InFolder((folder, _) =>
+    {
+        string good = File.ReadAllText(SavedFixture), reviews = Directory.CreateDirectory(Path.Combine(folder, "Reviews")).FullName;
+        string[] files = ["", good.Replace("\"version\":1", "\"version\":2"), string.Join('\n', good.Split('\n').Take(3)), good[..400], good.Replace("\"reader\":\"ketab\"", "\"reader\":\"x\"")];
+        for (int i = 0; i < files.Length; i++) File.WriteAllText(Path.Combine(reviews, $"{i}.jsonl"), files[i]);
+        Assert.IsEmpty(new ReviewStore(reviews).List());
+        Assert.HasCount(files.Length, Directory.GetFiles(reviews));
+        return Task.CompletedTask;
+    });
+
+    [TestMethod(DisplayName = "What can't be saved is told once and saved later")]
+    public Task FailedSaving() => InFolder(async (folder, pdf) =>
+    {
+        string blocked = Path.Combine(folder, "Reviews");
+        File.WriteAllText(blocked, "");  // a file where the folder should be
+        var file = Start(new ReviewStore(blocked), Book(2), folder, pdf);
+        var review = (await Run(Book(2), _ => Answer(Fix), file: file)).Review;
+        Assert.IsNotNull(file.TakeFailure());
+        Assert.IsNull(file.TakeFailure());
+        File.Delete(blocked);
+        file.Decide(review);
+        Same(review.Changes, SavedReview.Read(file.Path)!.Review.Changes);
+        Assert.IsNull(file.TakeFailure());
+    });
+
+    [TestMethod(DisplayName = "The window's conversion goes on with a saved review, brings the EPUB up to date and keeps decisions")]
+    public Task ResumingConversion() => InFolder(async (folder, pdf) =>
+    {
+        var store = new ReviewStore(Path.Combine(folder, "Reviews"));
+        await Run(Book(1), _ => Answer(Fix), file: Start(store, Book(1), folder, pdf));
+        using (var conversion = new Conversion(store, _ => null))
+        {
+            var review = await conversion.FindReview(pdf);
+            await conversion.Resume(review!, pdf);
+            Assert.IsNotNull(await conversion.SavedResult());
+            Assert.IsTrue(conversion.IsReviewingFixes && conversion.Fixes is { Service: null, Review.Applied: 1 } && conversion.FixFailure is null);
+            Assert.IsTrue(File.Exists(Path.Combine(folder, "کتاب.epub")) && ReviewStore.Open(review!.Path).IsInBook);
+            Assert.IsNull(conversion.FixableBook(onlyUnchecked: false), "the reading model isn't on this PC");
+            conversion.SetApplied(false, 0);
+            await conversion.SavedResult();
+        }
+        using var later = new Conversion(store, _ => null);
+        await later.Resume((await later.FindReview(pdf))!);
+        Assert.AreEqual(0, later.Fixes?.Review.Applied);
+        later.Remove(later.Reviews[0]);
+        Assert.IsTrue(later.Reviews.Count == 0 && Directory.GetFiles(Path.Combine(folder, "Reviews")).Length == 0);
+    });
 
     // MARK: Setup
 

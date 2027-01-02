@@ -96,7 +96,7 @@ sealed partial class DropWell : Grid
             },
         };
         Grid.SetRow(footer, 1);
-        prompt.Padding = new Thickness(24);
+        prompt.Padding = new Thickness(24, 16, 24, 8);
         Children.Add(outline);
         Children.Add(new ScrollViewer { Content = prompt, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalContentAlignment = VerticalAlignment.Center });
         Children.Add(footer);
@@ -107,6 +107,101 @@ sealed partial class DropWell : Grid
     public UIElement Prompt { set => prompt.Content = value; }
 
     public bool Targeted { set => outline.Style = Styles.Get(value ? "DropWellTargeted" : "DropWell"); }
+}
+
+/// The empty window: the drop well, and below it the books whose AI changes can still be reviewed.
+sealed partial class IdleView : Grid
+{
+    const double RowHeight = 56;
+    /// Below this height, two and a half rows would push the button out of the drop well.
+    const double RoomyHeight = 520;
+
+    readonly Action<SavedReview.Summary> resume, remove;
+    readonly StackPanel rows = new();
+    readonly ScrollViewer list;
+    readonly StackPanel section;
+    IReadOnlyList<SavedReview.Summary> shown = [];
+
+    public DropWell Well { get; }
+
+    public IdleView(UIElement prompt, Action<SavedReview.Summary> resume, Action<SavedReview.Summary> remove)
+    {
+        (this.resume, this.remove) = (resume, remove);
+        RowDefinitions.Add(new RowDefinition());
+        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Well = new DropWell(prompt, targeted: false);
+        list = new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var title = new TextBlock { Text = "AI Reviews", Style = Styles.Get("BodyStrongTextBlockStyle") };
+        AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
+        section = new StackPanel
+        {
+            Spacing = 8,
+            Margin = new Thickness(24, 0, 24, 24),
+            Visibility = Visibility.Collapsed,
+            Children = { title, new Border { Style = Styles.Get("Card"), Padding = new Thickness(0), Child = list } },
+        };
+        Grid.SetRow(section, 1);
+        Children.Add(Well);
+        Children.Add(section);
+        SizeChanged += (_, _) => FitList();
+    }
+
+    void FitList()
+    {
+        int rowsShown = ActualHeight < RoomyHeight ? 1 : 2;
+        // Half a row more shows that the list goes on.
+        list.MaxHeight = shown.Count > rowsShown ? RowHeight * (rowsShown + 0.5) : double.PositiveInfinity;
+    }
+
+    public void Update(IReadOnlyList<SavedReview.Summary> reviews)
+    {
+        if (ReferenceEquals(reviews, shown)) return;
+        shown = reviews;
+        rows.Children.Clear();
+        foreach (var review in reviews)
+        {
+            if (rows.Children.Count > 0) rows.Children.Add(new Border { Style = Styles.Get("Divider") });
+            rows.Children.Add(Row(review));
+        }
+        FitList();
+        section.Visibility = reviews.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    Grid Row(SavedReview.Summary review)
+    {
+        string status = $"{FixingView.Count(review.Fixes, "fix", "fixes")}, {FixingView.Count(review.Suggestions, "suggestion", "suggestions")}";
+        if (review.Unchecked > 0) status += $". {review.Unchecked:N0} of {review.PageCount:N0} pages aren’t checked yet.";
+        var go = new Button { Content = "Continue", VerticalAlignment = VerticalAlignment.Center };
+        go.Click += (_, _) => resume(review);
+        AutomationProperties.SetName(go, $"Continue the review of {review.Title}");
+        var bin = new Button { Content = new FontIcon { Glyph = "\uE74D", FontSize = 16 }, Style = Styles.Get("TitleBarButton"), VerticalAlignment = VerticalAlignment.Center };
+        bin.Click += (_, _) => remove(review);
+        AutomationProperties.SetName(bin, $"Remove the review of {review.Title}");
+        ToolTipService.SetToolTip(bin, "Remove this review. The EPUB stays.");
+        Grid.SetColumn(go, 1);
+        Grid.SetColumn(bin, 2);
+        return new Grid
+        {
+            Height = RowHeight,
+            Padding = new Thickness(16, 0, 8, 0),
+            ColumnSpacing = 8,
+            ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition { Width = GridLength.Auto } },
+            Children =
+            {
+                new StackPanel
+                {
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children =
+                    {
+                        new TextBlock { Text = review.Title, FontFamily = Ui.PersianFont, TextTrimming = TextTrimming.CharacterEllipsis },
+                        new TextBlock { Text = status, Style = Styles.Get("SecondaryCaption"), TextTrimming = TextTrimming.CharacterEllipsis },
+                    },
+                },
+                go,
+                bin,
+            },
+        };
+    }
 }
 
 /// The PDF's first page as a book cover; a document icon while it renders or if it can't be read.

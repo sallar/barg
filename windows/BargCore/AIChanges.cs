@@ -167,6 +167,9 @@ public sealed class AIReview(List<OcrPage> original, IReadOnlyList<AIChange>? ch
     public AIReview SetApplied(bool isApplied, int id) => new(Original, Changes.Select(c =>
         c.Id == id ? c with { IsApplied = isApplied } : isApplied && c.Overlaps(Changes[id]) ? c with { IsApplied = false } : c).ToList());
 
+    /// Exactly these are in the book, as it was saved.
+    internal AIReview SetApplied(HashSet<int> ids) => new(Original, Changes.Select(c => c with { IsApplied = ids.Contains(c.Id) }).ToList());
+
     public AIReview UndoAll() => new(Original, Changes.Select(c => c with { IsApplied = false }).ToList());
 
     /// Back to how the run left the book: the changes the page supports, and no suggestions.

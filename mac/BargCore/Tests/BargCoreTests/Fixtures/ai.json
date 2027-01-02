@@ -212,6 +212,7 @@
    "outcome": "answered",
    "changes": 1
   },
+  {"name": "a change, in the shape of a real answer from January 2027", "provider": "openai", "status": 200, "body": {"id": "r", "status": "completed", "error": null, "incomplete_details": null, "output": [{"content": [], "encrypted_content": "x", "id": "r1", "summary": [], "type": "reasoning"}, {"content": [], "encrypted_content": "x", "id": "r2", "summary": [], "type": "reasoning"}, {"content": [{"annotations": [], "logprobs": [], "text": "{\"changes\":[{\"line\":2,\"old\":\"کناب\",\"new\":\"کتاب\"}]}", "type": "output_text"}], "id": "m", "phase": "final_answer", "role": "assistant", "status": "completed", "type": "message"}], "usage": {"input_tokens": 700, "input_tokens_details": {"cache_write_tokens": 0, "cached_tokens": 0}, "output_tokens": 1200, "output_tokens_details": {"reasoning_tokens": 1100}, "total_tokens": 1900}}, "outcome": "answered", "changes": 1},
   {
    "name": "nothing to change",
    "provider": "openai",
