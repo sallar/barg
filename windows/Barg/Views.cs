@@ -599,7 +599,7 @@ sealed partial class ResultView : Grid
         var another = new Button { Content = "Convert Another…", HorizontalAlignment = HorizontalAlignment.Stretch };
         another.Click += (_, _) => convertAnother();
         // One button a row: side by side, "Convert Another…" was cut off in 272 px. The cover is
-        // small enough for the column to fit the window's default height.
+        // small enough for the column to fit the window's default height with a one-line title.
         var actions = new StackPanel
         {
             Spacing = 8,

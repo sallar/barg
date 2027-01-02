@@ -424,7 +424,7 @@ private struct ResultView: View {
         panel.nameFieldStringValue = pdf.deletingPathExtension().lastPathComponent + ".txt"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            try result.write(TextFormat(rawValue: url.pathExtension.lowercased()) ?? .plainText, to: url)
+            try result.write(TextFormat(for: url), to: url)
         } catch {
             saveFailure = SaveFailure(name: url.lastPathComponent, message: error.localizedDescription)
         }

@@ -46,8 +46,42 @@ struct TextExportTests {
         }
     }
 
-    @Test("A book without text is an empty file")
-    func empty() {
-        for format in TextFormat.allCases { #expect(TextExport.text([], as: format) == "") }
+    @Test("Notes on a title page, which layout makes centred, are still notes")
+    func titlePageNotes() {
+        let blocks = [
+            Block(kind: .title, text: "کتاب", page: 0, level: 1, lines: []),
+            Block(kind: .center, text: "نویسنده\u{E001}n1-1\u{E002}", page: 0, lines: []),
+            Block(kind: .center, text: "یادداشت.", page: 0, lines: [], note: "n1-1"),
+            Block(kind: .center, text: "بی‌نشان.", page: 0, lines: [], note: "n1-2"),
+        ]
+        #expect(TextExport.text(blocks, as: .markdown) == "# کتاب\n\nنویسنده[^n1-1]\n\n[^n1-1]: یادداشت.\n\n۲. بی‌نشان.\n")
+        #expect(TextExport.text(blocks, as: .plainText) == "کتاب\n\nنویسنده[۱]\n\n[۱] یادداشت.\n\n[۲] بی‌نشان.\n")
+    }
+
+    @Test("The file's extension chooses the format", arguments: [
+        ("کتاب.md", TextFormat.markdown), ("a.MD", .markdown), ("a.markdown", .markdown), ("a.md.txt", .plainText), ("a.txt", .plainText), ("a", .plainText),
+    ])
+    func format(_ name: String, _ expected: TextFormat) {
+        #expect(TextFormat(for: URL(filePath: "/books/\(name)")) == expected)
+    }
+
+    @Test("A saved file replaces an older one, and a failed save leaves nothing behind")
+    func saves() throws {
+        let result = try ConversionResult(output: URL(filePath: "/book.epub"), title: "", pages: [], blocks: bookBlocks("notes"), cleanup: Cleanup(), recognitionSeconds: 0, cleanupSeconds: 0)
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder.appending(path: "taken.txt"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "کتاب.md")
+        try Data("old".utf8).write(to: file)
+        try result.write(.markdown, to: file)
+        #expect(try Data(contentsOf: file) == fixture("notes.md"))
+        #expect(throws: (any Error).self) { try result.write(.plainText, to: folder.appending(path: "taken.txt")) }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).count == 2)
+    }
+
+    @Test("A book without text is an empty file", arguments: TextFormat.allCases)
+    func empty(_ format: TextFormat) {
+        #expect(TextExport.text([], as: format) == "")
+        #expect(TextExport.text([Block(kind: .p, text: "\u{E000}", page: 0, lines: [])], as: format) == "")
     }
 }

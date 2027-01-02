@@ -4,6 +4,11 @@ import Foundation
 public enum TextFormat: String, Sendable, CaseIterable {
     case plainText = "txt"
     case markdown = "md"
+
+    /// The format a file's name asks for: plain text, unless it ends in .md or .markdown.
+    public init(for url: URL) {
+        self = ["md", "markdown"].contains(url.pathExtension.lowercased()) ? .markdown : .plainText
+    }
 }
 
 extension ConversionResult {
@@ -18,7 +23,7 @@ extension ConversionResult {
 enum TextExport {
     static func text(_ blocks: [Block], as format: TextFormat) -> String {
         let ordered = EPUBWriter.splitChapters(blocks).flatMap(\.blocks).map { blocks[$0] }
-        let referenced = Set(ordered.filter { $0.kind != .note }.flatMap { EPUBWriter.noteIDs(in: $0.text) })
+        let referenced = Set(ordered.filter { !isNote($0) }.flatMap { EPUBWriter.noteIDs(in: $0.text) })
         var out = ""
         var previous: Block?
         for b in ordered {
@@ -28,6 +33,9 @@ enum TextExport {
         }
         return out.isEmpty ? "" : out + "\n"
     }
+
+    /// Told by its id, not its kind: layout makes every block of a title page centred, its notes too.
+    private static func isNote(_ b: Block) -> Bool { !b.note.isEmpty }
 
     /// A blank line between blocks. Plain text has no other way to set things apart, so headings there
     /// get one more, and the lines of an index or table of contents stay together.
@@ -47,22 +55,23 @@ enum TextExport {
             case .note(let id): "[\(Layout.noteNumber(id))]"
             }
         }.joined()
-        return b.kind == .note ? "[\(Layout.noteNumber(b.note))] \(text)" : text
+        return isNote(b) ? "[\(Layout.noteNumber(b.note))] \(text)" : text
     }
 
     // MARK: Markdown
 
-    /// CommonMark with footnotes, as GitHub, Pandoc and Obsidian read them. Headings have the EPUB's levels.
+    /// CommonMark with footnotes, as GitHub reads them. Headings have the EPUB's levels.
     private static func markdown(_ b: Block, isReferenced: Bool) -> String {
         let text = markdownText(b.text)
+        if isNote(b) {
+            // The id has the page («n12-3»), because printed numbers start again on every page. Readers leave
+            // out a footnote that nothing links to, so that one is a visible paragraph.
+            return isReferenced ? "[^\(b.note)]: \(text)" : "\(Layout.noteNumber(b.note)). \(text)"
+        }
         return switch b.kind {
         case .title: "# \(text)"
         case .heading: "\(String(repeating: "#", count: b.level)) \(text)"
-        case .p, .center, .ref: text
-        // The id has the page («n12-3»), because printed numbers start again on every page.
-        case .note where isReferenced: "[^\(b.note)]: \(text)"
-        // Readers leave out a footnote that nothing links to, so this one is a visible paragraph.
-        case .note: "\(Layout.noteNumber(b.note)). \(text)"
+        case .p, .center, .ref, .note: text
         }
     }
 

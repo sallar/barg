@@ -10,11 +10,16 @@ public enum TextFormat { PlainText, Markdown }
 /// writer: the Mac and Windows apps are checked against the same expected files (`export.md`, `export.txt`).
 public static class TextExport
 {
+    /// The format a file's name asks for: plain text, unless it ends in .md or .markdown.
+    public static TextFormat FormatFor(string path) =>
+        Path.GetExtension(path).ToLowerInvariant() is ".md" or ".markdown" ? TextFormat.Markdown : TextFormat.PlainText;
+
     /// Saves the book as text, from the blocks it already has: nothing is read again. UTF-8.
     public static void Write(ConversionResult result, TextFormat format, string path)
     {
         // Written beside the target, then moved over it, so a failed write never leaves half a book.
-        string temporary = path + ".partial";
+        // The user chooses the folder, so the name is one that no file there has.
+        string temporary = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, Path.GetRandomFileName());
         try
         {
             File.WriteAllBytes(temporary, Encoding.UTF8.GetBytes(Text(result.Blocks, format)));
@@ -22,7 +27,8 @@ public static class TextExport
         }
         catch
         {
-            File.Delete(temporary);
+            try { File.Delete(temporary); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }  // the first error says more
             throw;
         }
     }
@@ -30,7 +36,7 @@ public static class TextExport
     internal static string Text(List<Block> blocks, TextFormat format)
     {
         var ordered = EpubWriter.SplitChapters(blocks).SelectMany(c => c.Blocks).Select(i => blocks[i]).ToList();
-        var referenced = ordered.Where(b => b.Kind != BlockKind.Note).SelectMany(b => EpubWriter.NoteIds(b.Text)).ToHashSet();
+        var referenced = ordered.Where(b => !IsNote(b)).SelectMany(b => EpubWriter.NoteIds(b.Text)).ToHashSet();
         var output = new StringBuilder();
         Block? previous = null;
         foreach (var b in ordered)
@@ -39,8 +45,11 @@ public static class TextExport
             output.Append(format == TextFormat.Markdown ? Markdown(b, referenced.Contains(b.Note)) : Plain(b));
             previous = b;
         }
-        return previous is null ? "" : output.Append('\n').ToString();
+        return output.Length == 0 ? "" : output.Append('\n').ToString();
     }
+
+    /// Told by its id, not its kind: layout makes every block of a title page centred, its notes too.
+    static bool IsNote(Block b) => b.Note.Length > 0;
 
     /// A blank line between blocks. Plain text has no other way to set things apart, so headings there
     /// get one more, and the lines of an index or table of contents stay together.
@@ -57,23 +66,22 @@ public static class TextExport
     static string Plain(Block b)
     {
         string text = Layout.NoteRef.Replace(Clean(b.Text), m => $"[{Layout.NoteNumber(m.Groups[1].Value)}]");
-        return b.Kind == BlockKind.Note ? $"[{Layout.NoteNumber(b.Note)}] {text}" : text;
+        return IsNote(b) ? $"[{Layout.NoteNumber(b.Note)}] {text}" : text;
     }
 
     // MARK: Markdown
 
-    /// CommonMark with footnotes, as GitHub, Pandoc and Obsidian read them. Headings have the EPUB's levels.
+    /// CommonMark with footnotes, as GitHub reads them. Headings have the EPUB's levels.
     static string Markdown(Block b, bool isReferenced)
     {
         string text = MarkdownText(Clean(b.Text));
+        // The id has the page («n12-3»), because printed numbers start again on every page. Readers leave
+        // out a footnote that nothing links to, so that one is a visible paragraph.
+        if (IsNote(b)) return isReferenced ? $"[^{b.Note}]: {text}" : $"{Layout.NoteNumber(b.Note)}. {text}";
         return b.Kind switch
         {
             BlockKind.Title => $"# {text}",
             BlockKind.Heading => $"{new string('#', b.Level)} {text}",
-            // The id has the page («n12-3»), because printed numbers start again on every page.
-            BlockKind.Note when isReferenced => $"[^{b.Note}]: {text}",
-            // Readers leave out a footnote that nothing links to, so this one is a visible paragraph.
-            BlockKind.Note => $"{Layout.NoteNumber(b.Note)}. {text}",
             _ => text,
         };
     }

@@ -75,13 +75,49 @@ public sealed class TextExportTests
             TextExport.Write(result, TextFormat.Markdown, path);
             CollectionAssert.AreEqual(File.ReadAllBytes(Fixture("notes.md")), File.ReadAllBytes(path));
 
+            // A file of the user's that looks like a temporary one is left alone.
+            string mine = path + ".partial";
+            File.WriteAllText(mine, "mine");
+            TextExport.Write(result, TextFormat.Markdown, path);
+            Assert.AreEqual("mine", File.ReadAllText(mine));
+
             string taken = Directory.CreateDirectory(Path.Combine(folder, "taken.txt")).FullName;
             Assert.Throws<Exception>(() => TextExport.Write(result, TextFormat.PlainText, taken));
-            CollectionAssert.AreEquivalent(new[] { path, taken }, Directory.GetFileSystemEntries(folder));
+            CollectionAssert.AreEquivalent(new[] { path, mine, taken }, Directory.GetFileSystemEntries(folder));
         }
         finally { Directory.Delete(folder, recursive: true); }
     }
 
+    [TestMethod(DisplayName = "Notes on a title page, which layout makes centred, are still notes")]
+    public void TitlePageNotes()
+    {
+        List<Block> blocks =
+        [
+            new() { Kind = BlockKind.Title, Level = 1, Text = "کتاب" },
+            new() { Kind = BlockKind.Center, Text = "نویسنده\uE001n1-1\uE002" },
+            new() { Kind = BlockKind.Center, Text = "یادداشت.", Note = "n1-1" },
+            new() { Kind = BlockKind.Center, Text = "بی‌نشان.", Note = "n1-2" },
+        ];
+        Assert.AreEqual("# کتاب\n\nنویسنده[^n1-1]\n\n[^n1-1]: یادداشت.\n\n۲. بی‌نشان.\n", TextExport.Text(blocks, TextFormat.Markdown));
+        Assert.AreEqual("کتاب\n\nنویسنده[۱]\n\n[۱] یادداشت.\n\n[۲] بی‌نشان.\n", TextExport.Text(blocks, TextFormat.PlainText));
+    }
+
+    [TestMethod(DisplayName = "The file's extension chooses the format")]
+    [DataRow("کتاب.md", TextFormat.Markdown)]
+    [DataRow("a.MD", TextFormat.Markdown)]
+    [DataRow("a.markdown", TextFormat.Markdown)]
+    [DataRow("a.md.txt", TextFormat.PlainText)]
+    [DataRow("a.txt", TextFormat.PlainText)]
+    [DataRow("a", TextFormat.PlainText)]
+    public void Format(string name, TextFormat expected) => Assert.AreEqual(expected, TextExport.FormatFor(name));
+
     [TestMethod(DisplayName = "A book without text is an empty file")]
-    public void Empty() => Assert.AreEqual("", TextExport.Text([], TextFormat.Markdown));
+    public void Empty()
+    {
+        foreach (var format in Enum.GetValues<TextFormat>())
+        {
+            Assert.AreEqual("", TextExport.Text([], format));
+            Assert.AreEqual("", TextExport.Text([new Block { Kind = BlockKind.P, Text = "\uE000" }], format));
+        }
+    }
 }

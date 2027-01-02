@@ -463,8 +463,9 @@ prototype:
   Show in File Explorer, and the taskbar flash when a book finishes in the
   background.
 - **Save As…:** both formats saved from the finished screen of a two-page
-  synthetic book with footnotes, and the message when the file can't be
-  replaced, which leaves the old file as it was.
+  synthetic book with footnotes, PDF names with dots in them, the dialog opening
+  in the PDF's folder after saving in another, and the message when the file
+  can't be replaced, which leaves the old file as it was.
 
 Not checked yet: the download progress bar, Cancel during a conversion, high
 contrast, an x64 PC, Windows 10, SmartScreen on the downloaded installer, a
