@@ -168,7 +168,7 @@ sealed class MainWindow : Window
                 runningView!.Update(run);
                 break;
             case Conversion.Phase.Finished finished:
-                Show(Screen.Finished, () => new ResultView(finished, OpenBook, ShowInExplorer, ChoosePdf));
+                Show(Screen.Finished, () => new ResultView(finished, OpenBook, ShowInExplorer, SaveAs, ChoosePdf));
                 break;
             case Conversion.Phase.Failed failed:
                 Show(Screen.Failed, () => new DropWell(FailedPrompt(failed), targeted: false));
@@ -285,6 +285,38 @@ sealed class MainWindow : Window
     {
         try { Process.Start(new ProcessStartInfo(epub) { UseShellExecute = true }); }
         catch (Win32Exception) { ShowInExplorer(epub); }
+    }
+
+    /// Saves the finished book as text too. The dialog's own list chooses the format.
+    async void SaveAs(Conversion.Phase.Finished finished)
+    {
+        string path = "";
+        try
+        {
+            var picker = new FileSavePicker(AppWindow.Id)
+            {
+                SuggestedStartFolder = Path.GetDirectoryName(Path.GetFullPath(finished.Pdf)),
+                SuggestedFileName = Path.GetFileNameWithoutExtension(finished.Pdf),
+                DefaultFileExtension = ".txt",
+            };
+            picker.FileTypeChoices.Add("Plain Text", [".txt"]);
+            picker.FileTypeChoices.Add("Markdown", [".md"]);
+            if (await picker.PickSaveFileAsync() is not { } file) return;
+            path = file.Path;
+            bool markdown = Path.GetExtension(path).Equals(".md", StringComparison.OrdinalIgnoreCase);
+            TextExport.Write(finished.Result, markdown ? TextFormat.Markdown : TextFormat.PlainText, path);
+        }
+        catch (Exception e)
+        {
+            await new ContentDialog
+            {
+                XamlRoot = Content.XamlRoot,
+                Title = path.Length == 0 ? "Couldn’t Save the Book" : $"Couldn’t Save “{Path.GetFileName(path)}”",
+                Content = e.Message,
+                CloseButtonText = "OK",
+                DefaultButton = ContentDialogButton.Close,
+            }.ShowAsync();
+        }
     }
 
     static void ShowInExplorer(string path) => Process.Start("explorer.exe", $"/select,\"{path}\"");

@@ -2,6 +2,7 @@ import AppKit
 import BargCore
 import QuickLookThumbnailing
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ConversionView: View {
     let conversion: Conversion
@@ -285,6 +286,13 @@ private struct ResultView: View {
     let pdf: URL
     let seconds: Double
     let convertAnother: () -> Void
+    @State private var saveFailure: SaveFailure?
+    private static let formatNames = FormatNames()  // the panel doesn't keep its delegate
+
+    private struct SaveFailure {
+        let name: String
+        let message: String
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -307,6 +315,10 @@ private struct ResultView: View {
             .frame(width: 300)
 
             contents
+        }
+        .alert("Couldn’t Save “\(saveFailure?.name ?? "")”", isPresented: Binding { saveFailure != nil } set: { if !$0 { saveFailure = nil } }) {
+        } message: {
+            Text(saveFailure?.message ?? "")
         }
     }
 
@@ -351,9 +363,14 @@ private struct ResultView: View {
                 } label: {
                     Text("Show in Finder").frame(maxWidth: .infinity)
                 }
-                Button(action: convertAnother) {
-                    Text("Convert Another…").frame(maxWidth: .infinity)
+                Button(action: saveAs) {
+                    Text("Save As…").frame(maxWidth: .infinity)
                 }
+                .help("Save the book as plain text or Markdown too.")
+            }
+            .glassButtonStyle()
+            Button(action: convertAnother) {
+                Text("Convert Another…").frame(maxWidth: .infinity)
             }
             .glassButtonStyle()
             Text("Converted in \(Duration.seconds(seconds).formatted(.units(allowed: [.minutes, .seconds], width: .abbreviated)))")
@@ -397,6 +414,22 @@ private struct ResultView: View {
         result.blocks.enumerated().filter { $0.element.kind == .heading }.map { Heading(id: $0.offset, level: $0.element.level, text: $0.element.plainText) }
     }
 
+    /// Saves the finished book as text too. The panel's own pop-up chooses the format.
+    private func saveAs() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.plainText, .bargMarkdown]
+        panel.showsContentTypes = true
+        panel.delegate = Self.formatNames
+        panel.directoryURL = pdf.deletingLastPathComponent()
+        panel.nameFieldStringValue = pdf.deletingPathExtension().lastPathComponent + ".txt"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try result.write(TextFormat(rawValue: url.pathExtension.lowercased()) ?? .plainText, to: url)
+        } catch {
+            saveFailure = SaveFailure(name: url.lastPathComponent, message: error.localizedDescription)
+        }
+    }
+
     private func openInBooks() {
         let books = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.iBooksX")
         if let books {
@@ -404,6 +437,18 @@ private struct ResultView: View {
         } else {
             NSWorkspace.shared.open(result.output)
         }
+    }
+}
+
+private extension UTType {
+    /// macOS 27 has `.markdown`; earlier versions know the type by its extension.
+    static let bargMarkdown = UTType(filenameExtension: "md", conformingTo: .plainText) ?? .plainText
+}
+
+/// The save panel's names for the formats: macOS calls plain text just "text".
+private final class FormatNames: NSObject, NSOpenSavePanelDelegate {
+    func panel(_ sender: Any, displayNameFor type: UTType) -> String? {
+        type == .bargMarkdown ? "Markdown" : "Plain Text"
     }
 }
 

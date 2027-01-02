@@ -53,6 +53,8 @@ download the next version here once.
 4. **Open the book.** The EPUB is saved next to your PDF. On a Mac, click
    **Open in Books**. On Windows, click **Open EPUB** to open it in your e-book
    app.
+5. **Save it as text too**, if you like. **Save As…** saves the same book as
+   plain text (`.txt`) or Markdown (`.md`), with its headings and footnotes.
 
 On a Mac you can also drop a PDF on Barg's icon in the Dock, or open a PDF
 with Barg from Finder.
@@ -67,6 +69,8 @@ with Barg from Finder.
 - Rebuilds paragraphs, chapters and headings, with a table of contents.
 - Removes page numbers and running headers.
 - Turns footnotes into notes you can tap.
+- Saves the book as plain text or Markdown too, when you want to quote, edit or
+  search it in other apps.
 - Reads Latin-script names and titles with the text recognition built into
   macOS or Windows.
 
