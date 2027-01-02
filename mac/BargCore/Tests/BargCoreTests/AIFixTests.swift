@@ -197,10 +197,10 @@ struct AIFixTests {
 
     private static func book(_ count: Int) -> AIReview { AIReview(original: (0..<count).map { page("\($0) کناب") }) }
 
-    private static func run(_ review: AIReview, pages: [Int]? = nil, progress: (AIProgress) -> Void = { _ in },
+    private static func run(_ review: AIReview, pages: [Int]? = nil, file: ReviewFile? = nil, progress: (AIProgress) -> Void = { _ in },
                             _ answer: @escaping @Sendable (URLRequest) async throws -> (Int, Data, [String: String])) async throws -> AIFixer.Run {
         try await AIFixer(service: service("openai", Canned(answer: answer)), pause: { _ in }).run(
-            review, pages: pages, checksAtOnce: 2, image: { _ in blank }, reader: Reader(), progress: progress)
+            review, pages: pages, file: file, checksAtOnce: 2, image: { _ in blank }, reader: Reader(), progress: progress)
     }
 
     @Test("Every page is asked about, in any order, and the changes end up in page order")
@@ -274,19 +274,160 @@ struct AIFixTests {
         #expect(run.wasCancelled && run.problem == nil && run.review.applied >= 5 && run.review.applied + run.unchecked.count == 40 && !run.unchecked.isEmpty)
     }
 
+    // MARK: - Saved reviews
+
+    private static func temporaryFolder() throws -> URL {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
+    private static func pdf(in folder: URL, named name: String = "کتاب.pdf") -> URL {
+        let pdf = folder.appending(path: name)
+        var box = CGRect(x: 0, y: 0, width: 400, height: 600)
+        let context = CGContext(pdf as CFURL, mediaBox: &box, nil)!
+        context.beginPDFPage(nil); context.endPDFPage(); context.closePDF()
+        return pdf
+    }
+
+    /// What can be told apart about a review.
+    private static func facts(_ review: AIReview) -> [String] {
+        review.changes.map { "\($0.id) p\($0.page) \($0.range) \($0.new) \($0.imageDelta ?? 99) \($0.isSupported) \($0.isApplied)" }
+    }
+
+    @Test("A saved review is read the same as on Windows, without the line a crash cut off")
+    func savedReviewFixture() throws {
+        let saved = try #require(SavedReview(contentsOf: Bundle.module.url(forResource: "Fixtures/review", withExtension: "jsonl")!))
+        #expect(saved.review.changes.map(\.page) == [0, 1, 1, 2] && saved.review.changes.map(\.new) == ["کتاب", "مرد", "کتاب", "کتاب"])
+        #expect(saved.review.changes.map(\.isSupported) == [true, false, true, true] && saved.review.changes.map(\.imageDelta) == [-8, nil, 2, 0.5])
+        #expect(saved.review.changes.map(\.isApplied) == [false, true, false, true])
+        #expect(saved.review.pages.map { $0.lines.first?.text } == ["یک کناب خوب", "دو کناب و یک مرد", "سه کتاب", "چهار کناب", nil, "شش کناب"])
+        #expect(saved.unchecked == [5] && saved.model == "Second Model" && !saved.isInBook && saved.reader == .ketab)
+        #expect(abs(saved.cost! - 0.04) < 1e-9 && saved.pdf.path == "/books/b.pdf" && saved.epub.path == "/books/b.epub")
+        #expect(saved.book.title == "کتاب آزمایشی" && saved.book.seconds == 61.5 && saved.corrections.count == 1)
+        #expect(saved.summary.fixes == 3 && saved.summary.suggestions == 1 && saved.summary.unchecked == 1 && saved.summary.pageCount == 5)
+    }
+
+    @Test("A review that was closed goes on with the same changes, decisions and cost, and no page is paid for twice")
+    func continuing() async throws {
+        let folder = try Self.temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let pdf = Self.pdf(in: folder), store = ReviewStore(folder: folder.appending(path: "Reviews"))
+        let epub = folder.appending(path: "book.epub")
+        let book = ConversionResult(output: epub, title: "کتاب", pages: Self.book(20).original, blocks: [], cleanup: Cleanup(), recognitionSeconds: 1, cleanupSeconds: 2)
+        let file = try await store.start(book, pdf: pdf, reader: .bina, seconds: 3)
+        #expect(await store.list().isEmpty)  // nothing is kept before a page is checked
+
+        let first = try await Self.run(Self.book(20), file: file) { request in
+            let page = Self.pageNumber(request)
+            try await Task.sleep(for: .milliseconds(Int.random(in: 0...5)))
+            return page % 5 == 4 ? (200, Data("{}".utf8), [:]) : Self.answer(Self.fix)
+        }
+        #expect(first.unchecked == [4, 9, 14, 19])
+        func cost(_ run: AIFixer.Run) -> Double? { Self.service("openai", Canned { _ in fatalError() }).model.cost(of: run.usage) }
+        let firstCost = cost(first)
+        var review = first.review
+        review.setApplied(false, 3)
+        file.decide(review)
+
+        let summary = try #require(await store.list().first)
+        #expect(summary.unchecked == 4 && summary.fixes == 16)
+        var open = try await store.open(summary.id) { _ in epub }
+        #expect(Self.facts(open.saved.review) == Self.facts(review) && open.saved.unchecked == first.unchecked && !open.isInBook)
+        #expect(open.saved.cost == firstCost && firstCost != nil)
+        #expect(open.result.pages.map { $0.lines[0].text } == review.pages.map { $0.lines[0].text } && open.result.title == "کتاب")
+
+        let asked = Mutex(Set<Int>())
+        let second = try await Self.run(open.saved.review, pages: open.saved.unchecked, file: open.file) { request in
+            _ = asked.withLock { $0.insert(Self.pageNumber(request)) }
+            return Self.answer(Self.fix)
+        }
+        #expect(asked.withLock { $0 } == [4, 9, 14, 19])
+        try Data().write(to: epub)
+        open.file.savedBook()
+        open = try await store.open(summary.id) { _ in epub }
+        #expect(Self.facts(open.saved.review) == Self.facts(second.review) && open.saved.unchecked.isEmpty && open.isInBook)
+        #expect(open.saved.review.changes[3].isApplied == false && open.saved.review.applied == 19)
+        #expect(abs(open.saved.cost! - firstCost! - cost(second)!) < 1e-12)
+
+        let text = try String(contentsOf: summary.id, encoding: .utf8)
+        #expect(!text.contains("made-up-key"))
+        try store.remove(summary.id)
+        #expect(await store.list().isEmpty)
+    }
+
+    @Test("A new run replaces the saved one only once it has checked a page")
+    func runAgainSaved() async throws {
+        let folder = try Self.temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = ReviewStore(folder: folder), book = Self.book(3)
+        let result = ConversionResult(output: folder.appending(path: "b.epub"), title: "", pages: book.original, blocks: [], cleanup: Cleanup(), recognitionSeconds: 0, cleanupSeconds: 0)
+        let file = try await store.start(result, pdf: Self.pdf(in: folder), reader: .bina, seconds: 3)
+        var review = try await Self.run(book, file: file) { _ in Self.answer(Self.fix) }.review
+        _ = try await Self.run(book, file: file) { _ in (401, Data("{}".utf8), [:]) }
+        review.undoAll()
+        file.decide(review)
+        #expect(Self.facts(SavedReview(contentsOf: file.url)!.review) == Self.facts(review))
+        let again = try await Self.run(book, file: file) { _ in Self.answer() }
+        #expect(again.review.changes.isEmpty && SavedReview(contentsOf: file.url)!.review.changes.isEmpty)
+    }
+
+    @Test("A review is found by its PDF's content, and says so when the PDF is gone or another")
+    func findingReviews() async throws {
+        let folder = try Self.temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let pdf = Self.pdf(in: folder), store = ReviewStore(folder: folder.appending(path: "Reviews")), book = Self.book(1)
+        let result = ConversionResult(output: folder.appending(path: "b.epub"), title: "", pages: book.original, blocks: [], cleanup: Cleanup(), recognitionSeconds: 0, cleanupSeconds: 0)
+        _ = try await Self.run(book, file: store.start(result, pdf: pdf, reader: .bina, seconds: 3)) { _ in Self.answer() }
+        let list = await store.list(), moved = folder.appending(path: "moved.pdf"), other = folder.appending(path: "other.pdf")
+        try FileManager.default.moveItem(at: pdf, to: moved)
+        try Data("another".utf8).write(to: other)
+        #expect(await store.find(moved, in: list) == list[0])
+        #expect(await store.find(other, in: list) == nil)
+        await #expect(throws: ReviewStore.Failure.self) { try await store.open(list[0].id) { $0 } }
+        await #expect(throws: PDFError.self) { try await store.open(list[0].id, pdf: other) { $0 } }
+        let open = try await store.open(list[0].id, pdf: moved) { _ in folder.appending(path: "new.epub") }
+        #expect(open.pdf == moved && open.result.output.lastPathComponent == "new.epub" && !open.isInBook)
+        #expect(SavedReview(contentsOf: list[0].id)?.pdf == moved)
+    }
+
+    @Test("Files that aren't a whole review are left alone")
+    func unreadableReviews() async throws {
+        let folder = try Self.temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let good = try String(contentsOf: Bundle.module.url(forResource: "Fixtures/review", withExtension: "jsonl")!, encoding: .utf8)
+        let files = ["empty": "", "newer": good.replacingOccurrences(of: #""version":1"#, with: #""version":2"#),
+                     "no pages checked": good.split(separator: "\n").prefix(3).joined(separator: "\n"), "text cut off": String(good.prefix(400)),
+                     "another reader": good.replacingOccurrences(of: #""reader":"ketab""#, with: #""reader":"x""#)]
+        for (name, text) in files { try Data(text.utf8).write(to: folder.appending(path: "\(name).jsonl")) }
+        #expect(await ReviewStore(folder: folder).list().isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).count == files.count)
+    }
+
+    @Test("What can't be saved is told once and saved later")
+    func failedSaving() async throws {
+        let folder = try Self.temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let blocked = folder.appending(path: "Reviews"), book = Self.book(2)
+        try Data().write(to: blocked)  // a file where the folder should be
+        let result = ConversionResult(output: folder.appending(path: "b.epub"), title: "", pages: book.original, blocks: [], cleanup: Cleanup(), recognitionSeconds: 0, cleanupSeconds: 0)
+        let file = try await ReviewStore(folder: blocked).start(result, pdf: Self.pdf(in: folder), reader: .bina, seconds: 3)
+        let review = try await Self.run(book, file: file) { _ in Self.answer(Self.fix) }.review
+        #expect(file.takeFailure() != nil && file.takeFailure() == nil)
+        try FileManager.default.removeItem(at: blocked)
+        file.decide(review)
+        #expect(SavedReview(contentsOf: file.url).map { Self.facts($0.review) } == Self.facts(review) && file.takeFailure() == nil)
+    }
+
     // MARK: - The book
 
     @Test("The saved book, text and Markdown have the reviewed text")
     func savedBook() async throws {
         struct OCRFile: Decodable { let pages: [OCRPage] }
         let data = try Data(contentsOf: Bundle.module.url(forResource: "Fixtures/notes.ocr", withExtension: "json")!)
-        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let folder = try Self.temporaryFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
-        let pdf = folder.appending(path: "کتاب.pdf")
-        var box = CGRect(x: 0, y: 0, width: 400, height: 600)
-        let context = CGContext(pdf as CFURL, mediaBox: &box, nil)!
-        context.beginPDFPage(nil); context.endPDFPage(); context.closePDF()
+        let pdf = Self.pdf(in: folder)
 
         var pages = try JSONDecoder().decode(OCRFile.self, from: data).pages
         let (page, line) = (0, pages[0].lines.firstIndex { $0.text.split(separator: " ").count > 5 }!)

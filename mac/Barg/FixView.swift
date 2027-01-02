@@ -10,6 +10,8 @@ import SwiftUI
 struct FixSheet: View {
     let setup: AISetup
     let book: FixableBook
+    /// Only the pages an earlier run missed; its changes stay.
+    let isRest: Bool
     /// A new run starts from the text as it was read, without the changes of the last one.
     let replacesFixes: Bool
     let start: (AIService) -> Void
@@ -17,8 +19,8 @@ struct FixSheet: View {
     @State private var isChoosing = false
     @Environment(\.dismiss) private var dismiss
 
-    init(setup: AISetup, book: FixableBook, replacesFixes: Bool, start: @escaping (AIService) -> Void) {
-        (self.setup, self.book, self.replacesFixes, self.start) = (setup, book, replacesFixes, start)
+    init(setup: AISetup, book: FixableBook, isRest: Bool, replacesFixes: Bool, start: @escaping (AIService) -> Void) {
+        (self.setup, self.book, self.isRest, self.replacesFixes, self.start) = (setup, book, isRest, replacesFixes, start)
         _service = State(initialValue: setup.service)
     }
 
@@ -39,7 +41,7 @@ struct FixSheet: View {
         let receiver = service.provider == .custom ? service.address?.host() ?? "the service you entered" : service.provider.name
         return VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Fix This Book with AI")
+                Text(isRest ? "Fix the Remaining Pages with AI" : "Fix This Book with AI")
                     .font(.title2.bold())
                 Text(book.title)
                     .foregroundStyle(.secondary)
@@ -159,7 +161,7 @@ struct FixingView: View {
                     .controlSize(.large)
                     .keyboardShortcut(.cancelAction)
                     .disabled(run.isStopping)
-                Text("Pages that are done stay fixed.")
+                Text("Pages that are done are saved, even if you close Barg.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -179,7 +181,8 @@ struct FixingView: View {
 struct FixReviewView: View {
     let conversion: Conversion
     let fixes: Conversion.Fixes
-    let runAgain: () -> Void
+    /// Asks before a run: for the whole book again, or only the pages that weren't checked.
+    let prepareFix: (_ isRest: Bool) -> Void
     @State private var tab: Tab = .fixes
 
     private enum Tab { case fixes, suggestions }
@@ -217,8 +220,11 @@ struct FixReviewView: View {
                         Button("Put Back Fixes") { conversion.putBackFixes() }
                     }
                 }
-                Button("Run Again…", action: runAgain)
+                Button("Run Again…") { prepareFix(false) }
                 Spacer()
+                Text("Your review is saved as you go.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
                 Button("Done") { conversion.isReviewingFixes = false }
                     .prominentButtonStyle()
                     .keyboardShortcut(.defaultAction)
@@ -240,13 +246,17 @@ struct FixReviewView: View {
             if !fixes.unchecked.isEmpty {
                 HStack {
                     Label {
-                        Text("^[\(fixes.unchecked.count) page](inflect: true) weren’t checked. \(fixes.problem?.localizedDescription ?? "You stopped before they were done.")")
+                        Text("^[\(fixes.unchecked.count) page](inflect: true) weren’t checked. \(fixes.problem?.localizedDescription ?? (fixes.service == nil ? "The last run ended before they were done." : "You stopped before they were done."))")
                     } icon: {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .symbolRenderingMode(.multicolor)
                     }
                     Spacer(minLength: 12)
-                    Button("Try Again") { conversion.fix(with: fixes.service, onlyUnchecked: true) }
+                    if let service = fixes.service {
+                        Button("Try Again") { conversion.fix(with: service, onlyUnchecked: true) }
+                    } else {
+                        Button("Check Them…") { prepareFix(true) }
+                    }
                 }
                 .padding(12)
                 .background(.background.secondary, in: .rect(cornerRadius: 10))
@@ -271,7 +281,7 @@ struct FixReviewView: View {
     private var summary: String {
         let cost = fixes.cost.map { " for \(AIEstimate.actualCostText($0))" } ?? ""
         let applied = fixes.review.applied
-        return "\(applied.formatted()) \(applied == 1 ? "change" : "changes") in your book. Checked by \(fixes.service.model.name)\(cost)."
+        return "\(applied.formatted()) \(applied == 1 ? "change" : "changes") in your book. Checked by \(fixes.model)\(cost)."
     }
 }
 

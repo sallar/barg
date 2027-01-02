@@ -43,7 +43,8 @@ public struct AIFixer: Sendable {
     }
 
     /// `checksAtOnce` limits the image checks, which use the processor; the requests mostly wait.
-    func run(_ review: AIReview, pages indices: [Int]? = nil, checksAtOnce: Int, image: (Int) -> PageImage, reader: any LineScoring,
+    /// Each page goes into `file` as soon as it's checked.
+    func run(_ review: AIReview, pages indices: [Int]? = nil, file: ReviewFile? = nil, checksAtOnce: Int, image: (Int) -> PageImage, reader: any LineScoring,
              progress: (AIProgress) -> Void) async throws -> Run {
         let pages = review.original
         let prompts = pages.map(AIText.prompt)
@@ -56,6 +57,7 @@ public struct AIFixer: Sendable {
         var limit = models.requestsAtOnce
         var isPaused = false
         let margin = models.imageMargin
+        file?.begin(model: service.model.name, startsOver: indices == nil)
         progress(state)
 
         try await withThrowingTaskGroup(of: Event.self) { [service, pause] group in
@@ -87,6 +89,7 @@ public struct AIFixer: Sendable {
                 case .checked(let index, let changes):
                     checking -= 1
                     found[index] = changes
+                    file?.add(changes, page: index, cost: service.model.cost(of: run.usage))
                     state.pagesDone += 1
                     state.fixes += changes.count { $0.isSupported }
                     state.suggestions += changes.count { !$0.isSupported }
@@ -119,6 +122,7 @@ public struct AIFixer: Sendable {
             }
         }
 
+        file?.end(cost: service.model.cost(of: run.usage))
         for index in found.keys.sorted() { run.review.add(found[index]!) }
         run.unchecked = (indices ?? Array(pages.indices)).filter { !prompts[$0].isEmpty && found[$0] == nil }
         run.wasCancelled = Task.isCancelled && !run.unchecked.isEmpty
@@ -131,11 +135,11 @@ extension Converter {
     /// Corrects a converted book with an AI service, checked by the reading model that read it.
     /// Cancelling returns what was finished.
     @concurrent
-    public func fix(_ review: AIReview, pages: [Int]? = nil, pdf: URL, with fixer: AIFixer, dpi: Double = ConversionOptions().dpi,
+    public func fix(_ review: AIReview, pages: [Int]? = nil, pdf: URL, with fixer: AIFixer, savingTo file: ReviewFile? = nil, dpi: Double = ConversionOptions().dpi,
                     progress: @escaping @Sendable (AIProgress) -> Void) async throws -> AIFixer.Run {
         let source = try PDFSource(url: pdf)
         guard source.pageCount == review.original.count else { throw PDFError.changed(pdf) }
-        return try await fixer.run(review, pages: pages, checksAtOnce: Self.pagesInFlight, image: { source.render(page: $0, dpi: dpi) },
+        return try await fixer.run(review, pages: pages, file: file, checksAtOnce: Self.pagesInFlight, image: { source.render(page: $0, dpi: dpi) },
                                    reader: scorer, progress: progress)
     }
 }

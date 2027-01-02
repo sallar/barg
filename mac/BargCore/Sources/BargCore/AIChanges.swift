@@ -176,6 +176,11 @@ public struct AIReview: Sendable {
         changes[id].isApplied = isApplied
     }
 
+    /// Exactly these are in the book, as it was saved.
+    mutating func setApplied(only ids: Set<AIChange.ID>) {
+        for i in changes.indices { changes[i].isApplied = ids.contains(i) }
+    }
+
     public mutating func undoAll() {
         for i in changes.indices { changes[i].isApplied = false }
     }
