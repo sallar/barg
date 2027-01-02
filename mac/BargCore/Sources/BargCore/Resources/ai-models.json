@@ -1,0 +1,176 @@
+{
+  "pricesChecked": "2027-01-02",
+  "imageMargin": 8,
+  "requestsAtOnce": 10,
+  "maximumOutputTokens": 16000,
+  "typicalBook": {
+    "pages": 300,
+    "charactersPerPage": 1712
+  },
+  "instructions": "You proofread Persian text that OCR software read from a scanned book. Each line starts with its number.\nFind words the OCR misread: wrong or missing dots, a letter mistaken for a similar one, a letter lost or added, two words run together, one word cut in two, or a real word that makes no sense in its sentence where a similar-looking word clearly does.\nRules:\n- Report only OCR misreadings. The author's own wording, style and grammar stay as printed, even where you would write it differently.\n- Old spellings are not errors: «میشود», «کتابها», «باین», «بآن», «آنرا», «طلائی», «خانهٔ».\n- Do not add or remove punctuation, half-spaces or vowel marks, and do not change names unless the misreading is obvious.\n- Lines break mid-sentence; read across them, but each change must lie within one line.\n- \"old\" is copied exactly from the line, as short as possible (usually one word); \"new\" is its replacement.\n- If a line has no misreading, leave it out. An empty list is a good answer.",
+  "jsonInstructions": "\nAnswer only with JSON: {\"changes\":[{\"line\":1,\"old\":\"...\",\"new\":\"...\"}]}. Example for the lines\n1: اونامه را به دوستش داد و گفت که ابن کار\n2: خیلی مهم است و با ید زود تمام شود.\n3: کتابها روی میز بود.\nanswer: {\"changes\":[{\"line\":1,\"old\":\"اونامه\",\"new\":\"او نامه\"},{\"line\":1,\"old\":\"ابن\",\"new\":\"این\"},{\"line\":2,\"old\":\"با ید\",\"new\":\"باید\"}]}",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "changes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "line": {
+              "type": "integer"
+            },
+            "old": {
+              "type": "string"
+            },
+            "new": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "line",
+            "old",
+            "new"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "changes"
+    ],
+    "additionalProperties": false
+  },
+  "providers": [
+    {
+      "id": "openai",
+      "name": "OpenAI",
+      "keyPage": "https://platform.openai.com/settings/organization/api-keys",
+      "billingPage": "https://platform.openai.com/settings/organization/billing",
+      "keyNote": "A ChatGPT subscription doesn’t cover this. The API has its own credit.",
+      "dataPolicy": "OpenAI says it doesn’t train on text sent this way unless you opt in, and keeps it for up to 30 days to check for abuse.",
+      "policyPages": [
+        "https://developers.openai.com/api/docs/guides/your-data"
+      ],
+      "models": [
+        {
+          "id": "gpt-6-luna",
+          "name": "GPT-6 Luna",
+          "effort": "medium",
+          "suggested": true,
+          "inputPrice": 0.1,
+          "outputPrice": 0.5,
+          "tokens": {
+            "inputPerPage": 307,
+            "inputPerCharacter": 0.395,
+            "outputPerCharacter": {
+              "bina": 2.05,
+              "ketab": 1.224
+            }
+          },
+          "measured": {
+            "bina": {
+              "secondsPerPage": 12.2,
+              "misreadWordsFixed": 0.56,
+              "changesRight": 0.983
+            },
+            "ketab": {
+              "secondsPerPage": 7.2,
+              "misreadWordsFixed": 0.489,
+              "changesRight": 0.962
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "anthropic",
+      "name": "Anthropic",
+      "keyPage": "https://platform.claude.com/keys/api-keys",
+      "billingPage": "https://platform.claude.com/spending/billing",
+      "keyNote": "A Claude subscription doesn’t cover this. The API has its own credit.",
+      "dataPolicy": "Anthropic says it normally deletes text sent this way within 30 days, and never trains on what it keeps without your permission.",
+      "policyPages": [
+        "https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data",
+        "https://platform.claude.com/docs/en/manage-claude/api-and-data-retention"
+      ],
+      "models": [
+        {
+          "id": "claude-sonnet-5-6",
+          "name": "Claude Sonnet 5.6",
+          "effort": "medium",
+          "inputPrice": 2,
+          "outputPrice": 10,
+          "tokens": {
+            "inputPerPage": 668,
+            "inputPerCharacter": 0.72,
+            "outputPerCharacter": {
+              "bina": 0.893,
+              "ketab": 0.424
+            }
+          },
+          "measured": {
+            "bina": {
+              "secondsPerPage": 8.9,
+              "misreadWordsFixed": 0.629,
+              "changesRight": 0.991
+            },
+            "ketab": {
+              "secondsPerPage": 5.5,
+              "misreadWordsFixed": 0.588,
+              "changesRight": 0.977
+            }
+          }
+        },
+        {
+          "id": "claude-haiku-5-5",
+          "name": "Claude Haiku 5.5",
+          "effort": "high",
+          "inputPrice": 0.1,
+          "outputPrice": 0.5,
+          "tokens": {
+            "inputPerPage": 639,
+            "inputPerCharacter": 0.72,
+            "outputPerCharacter": {
+              "bina": 3.438,
+              "ketab": 1.862
+            }
+          },
+          "measured": {
+            "bina": {
+              "secondsPerPage": 22.0,
+              "misreadWordsFixed": 0.462,
+              "changesRight": 0.979
+            },
+            "ketab": {
+              "secondsPerPage": 11.5,
+              "misreadWordsFixed": 0.405,
+              "changesRight": 0.963
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "gemini",
+      "name": "Google Gemini",
+      "keyPage": "https://aistudio.google.com/apikeys",
+      "billingPage": "https://aistudio.google.com/billing",
+      "keyNote": "Google has free and paid keys, and treats your text differently with each.",
+      "dataPolicy": "With a free key, Google says it uses your text to improve its products, and people may read it. With a paid key it says it doesn’t. It keeps text for 55 days to check for abuse.",
+      "policyPages": [
+        "https://aistudio.google.com/docs/terms",
+        "https://aistudio.google.com/docs/usage-policies"
+      ],
+      "models": [
+        {
+          "id": "gemini-3.5-flash-lite",
+          "name": "Gemini 3.5 Flash-Lite",
+          "effort": "medium",
+          "inputPrice": 0.3,
+          "outputPrice": 2.5
+        }
+      ]
+    }
+  ]
+}

@@ -57,7 +57,7 @@ struct ModelSetupView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Welcome to Barg")
                     .font(.largeTitle.bold())
-                Text("Barg reads your Persian books with an OCR model that runs on this Mac. Models aren’t part of the app: choose one and Barg downloads it once. Your books are never uploaded.")
+                Text("Barg reads your Persian books with an OCR model that runs on this Mac. Models aren’t part of the app: choose one and Barg downloads it once. Your books stay on this Mac unless you choose to fix them with AI.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

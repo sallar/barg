@@ -5,19 +5,21 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ConversionView: View {
-    let conversion: Conversion
+    @Bindable var conversion: Conversion
+    let ai: AISetup
     let choosePDF: () -> Void
     let convert: (URL) -> Void
     @State private var isTargeted = false
+    @State private var isPreparingFix = false
     @Environment(\.motion) private var motion
 
-    private enum Screen { case idle, running, finished, failed }
+    private enum Screen { case idle, running, finished, fixing, reviewing, failed }
 
     private var screen: Screen {
         switch conversion.phase {
         case .idle: .idle
         case .running: .running
-        case .finished: .finished
+        case .finished: conversion.fixRun != nil ? .fixing : conversion.isReviewingFixes ? .reviewing : .finished
         case .failed: .failed
         }
     }
@@ -44,6 +46,15 @@ struct ConversionView: View {
             }
         }
         .animation(motion.animation, value: isTargeted)
+        .sheet(isPresented: $isPreparingFix) {
+            if let book = conversion.fixableBook {
+                FixSheet(setup: ai, book: book, replacesFixes: conversion.fixes != nil) { conversion.fix(with: $0) }
+            }
+        }
+        .alert("Fix with AI", isPresented: Binding { conversion.fixFailure != nil } set: { if !$0 { conversion.fixFailure = nil } }) {
+        } message: {
+            Text(conversion.fixFailure ?? "")
+        }
     }
 
     @ViewBuilder
@@ -56,7 +67,15 @@ struct ConversionView: View {
         case .running(let run):
             RunningView(run: run, cancel: conversion.cancel)
         case .finished(let result, let pdf, let seconds):
-            ResultView(result: result, pdf: pdf, seconds: seconds, convertAnother: choosePDF)
+            if let run = conversion.fixRun {
+                FixingView(run: run, pdf: pdf, cancel: conversion.cancel)
+            } else if conversion.isReviewingFixes, let fixes = conversion.fixes {
+                FixReviewView(conversion: conversion, fixes: fixes) { isPreparingFix = true }
+            } else {
+                ResultView(result: result, pdf: pdf, seconds: seconds, hasFixes: conversion.fixes != nil, savedResult: conversion.savedResult,
+                           fixWithAI: { if conversion.fixes == nil { isPreparingFix = true } else { conversion.isReviewingFixes = true } },
+                           convertAnother: choosePDF)
+            }
         case .failed(let pdf, let message):
             DropWell(isTargeted: false) {
                 ContentUnavailableView {
@@ -127,7 +146,7 @@ private struct DropWell<Content: View>: View {
                                    style: StrokeStyle(lineWidth: isTargeted ? 2 : 1.5, dash: isTargeted ? [] : [6, 5]))
             }
             .safeAreaInset(edge: .bottom) {
-                Label("Books are converted on this Mac and never uploaded.", systemImage: "lock")
+                Label("Books are converted on this Mac. Nothing is uploaded unless you choose Fix with AI.", systemImage: "lock")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .padding(.bottom)
@@ -267,16 +286,20 @@ private struct RunningView: View {
         }
     }
 
-    /// Time left in this stage, from its pace so far. Hidden until there's enough to go on.
     private func remaining(_ done: Int, _ count: Int) -> LocalizedStringKey? {
-        let elapsed = Date().timeIntervalSince(run.stageStarted)
-        guard done >= 3, elapsed >= 2, done < count else { return nil }
-        let seconds = elapsed / Double(done) * Double(count - done)
-        if seconds < 5 { return "Almost done" }
-        // Steps of five seconds, so the estimate doesn't flicker with every page.
-        let rounded = Duration.seconds((seconds / 5).rounded(.up) * 5)
-        return "About \(rounded.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide, maximumUnitCount: 1))) left"
+        timeLeft(done, of: count, since: run.stageStarted)
     }
+}
+
+/// Time left, from the pace so far. Hidden until there's enough to go on.
+func timeLeft(_ done: Int, of count: Int, since start: Date) -> LocalizedStringKey? {
+    let elapsed = Date().timeIntervalSince(start)
+    guard done >= 3, elapsed >= 2, done < count else { return nil }
+    let seconds = elapsed / Double(done) * Double(count - done)
+    if seconds < 5 { return "Almost done" }
+    // Steps of five seconds, so the estimate doesn't flicker with every page.
+    let rounded = Duration.seconds((seconds / 5).rounded(.up) * 5)
+    return "About \(rounded.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide, maximumUnitCount: 1))) left"
 }
 
 // MARK: - Result
@@ -285,6 +308,9 @@ private struct ResultView: View {
     let result: ConversionResult
     let pdf: URL
     let seconds: Double
+    let hasFixes: Bool
+    let savedResult: () async -> ConversionResult?
+    let fixWithAI: () -> Void
     let convertAnother: () -> Void
     @State private var saveFailure: SaveFailure?
     private static let formatNames = FormatNames()  // the panel doesn't keep its delegate
@@ -297,7 +323,7 @@ private struct ResultView: View {
     var body: some View {
         HStack(spacing: 0) {
             CenteredColumn {
-                BookCover(pdf: pdf, height: 180)
+                BookCover(pdf: pdf, height: 150)
                 VStack(spacing: 6) {
                     Text(result.title)
                         .font(.title2.bold())
@@ -351,7 +377,12 @@ private struct ResultView: View {
 
     private var actions: some View {
         VStack(spacing: 10) {
-            Button(action: openInBooks) {
+            Button {
+                Task {
+                    _ = await savedResult()
+                    openInBooks()
+                }
+            } label: {
                 Label("Open in Books", systemImage: "book")
                     .frame(maxWidth: .infinity)
             }
@@ -369,6 +400,11 @@ private struct ResultView: View {
                 .help("Save the book as plain text or Markdown too.")
             }
             .glassButtonStyle()
+            Button(action: fixWithAI) {
+                Label(hasFixes ? "Review AI Fixes…" : "Fix with AI…", systemImage: "sparkles").frame(maxWidth: .infinity)
+            }
+            .glassButtonStyle()
+            .help("Correct misread words with an AI service you choose.")
             Button(action: convertAnother) {
                 Text("Convert Another…").frame(maxWidth: .infinity)
             }
@@ -423,10 +459,13 @@ private struct ResultView: View {
         panel.directoryURL = pdf.deletingLastPathComponent()
         panel.nameFieldStringValue = pdf.deletingPathExtension().lastPathComponent + ".txt"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            try result.write(TextFormat(for: url), to: url)
-        } catch {
-            saveFailure = SaveFailure(name: url.lastPathComponent, message: error.localizedDescription)
+        Task {
+            do {
+                guard let result = await savedResult() else { return }
+                try result.write(TextFormat(for: url), to: url)
+            } catch {
+                saveFailure = SaveFailure(name: url.lastPathComponent, message: error.localizedDescription)
+            }
         }
     }
 
@@ -455,7 +494,7 @@ private final class FormatNames: NSObject, NSOpenSavePanelDelegate {
 // MARK: - Shared pieces
 
 /// A centred column that scrolls only when the window is too short for it.
-private struct CenteredColumn<Content: View>: View {
+struct CenteredColumn<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -472,7 +511,7 @@ private struct CenteredColumn<Content: View>: View {
 }
 
 /// The PDF's first page, drawn like a book cover; the file's icon until the thumbnail is ready.
-private struct BookCover: View {
+struct BookCover: View {
     let pdf: URL
     let height: CGFloat
     @State private var cover: NSImage?
