@@ -159,7 +159,7 @@ enum EPUBWriter {
         }.joined(separator: "\n")
     }
 
-    private static func noteIDs(in text: String) -> [String] {
+    static func noteIDs(in text: String) -> [String] {
         Layout.noteRef.matches(in: text, range: NSRange(text.startIndex..., in: text)).map { String(text[Range($0.range(at: 1), in: text)!]) }
     }
 

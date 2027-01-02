@@ -180,11 +180,31 @@ It has one file per stage of the prototype:
 | Spelling check | `correct.py` | `SpellingCheck.swift` |
 | Layout, footnotes | `layout.py` | `Layout.swift`, `LayoutNotes.swift` |
 | EPUB, footnote pop-ups | `epub.py` | `EPUBWriter.swift`, `ZipArchive.swift` |
+| Plain text and Markdown (**Save As…**) | none | `TextExport.swift` |
 
 The steps after OCR run in the prototype's order (`pipeline.py`): junk filter,
 note markers, Latin lines, spelling check. Barg reads each line's
 superscripts while the page image is still in memory, and merges them after
 the junk filter. This gives the same result as the prototype's separate pass.
+
+**Save As…** on the finished screen writes the book again as plain text or
+Markdown, from the blocks the conversion already has, so nothing is read twice.
+`TextExport.swift` and `windows/BargCore/TextExport.cs` must write the same
+bytes: both test suites compare them with the same files, `<name>.txt` and
+`<name>.md` in `mac/BargCore/Tests/BargCoreTests/Fixtures/`. The prototype and the
+command-line tools don't have these formats. `export.layout.json` is made by
+hand, with every kind of block and text that looks like Markdown; the others
+come from the prototype's OCR fixtures.
+
+- Blocks are in the EPUB's order, UTF-8 without a byte order mark, with LF line ends.
+- **Plain text:** a note's number stays in the text as `[۱]`, and the note is
+  `[۱] …` after the last block of its page.
+- **Markdown:** CommonMark with footnotes. The title is `#` and headings have
+  the EPUB's levels. Footnote ids have the page (`[^n12-3]`), because printed
+  numbers start again on every page. A note that no marker links to is a plain
+  paragraph, because Markdown readers leave out footnotes nothing links to.
+  Anything else that would be formatting is escaped, web addresses too: GitHub
+  links them by itself and would show the backslashes in them.
 
 Detectors run on the GPU and the reader on the CPU, as the Core ML model card
 recommends. Up to 8 pages are processed at once.
@@ -269,7 +289,8 @@ Each stage was also checked on its own:
 
 The same app as on the Mac, with the same screens: model setup with the
 licence, drop or open a PDF, page-by-page progress with Cancel (or Escape),
-the finished book with its cover and contents, and errors. It is native
+the finished book with its cover, contents and **Save As…** (plain text or
+Markdown), and errors. It is native
 Windows UI: WinUI 3 from the Windows App SDK, with Mica, the Windows 11 title
 bar, light, dark and high-contrast themes, and keyboard access (Ctrl+O opens a
 PDF).
@@ -441,6 +462,10 @@ prototype:
   the model download, Ctrl+O, dropping a PDF from File Explorer, Open EPUB,
   Show in File Explorer, and the taskbar flash when a book finishes in the
   background.
+- **Save As…:** both formats saved from the finished screen of a two-page
+  synthetic book with footnotes, PDF names with dots in them, the dialog opening
+  in the PDF's folder after saving in another, and the message when the file
+  can't be replaced, which leaves the old file as it was.
 
 Not checked yet: the download progress bar, Cancel during a conversion, high
 contrast, an x64 PC, Windows 10, SmartScreen on the downloaded installer, a

@@ -38,6 +38,7 @@ sealed class MainWindow : Window
     DropWell? idleWell;
     string? waitingPdf;  // opened before the model was checked
     bool wasRunning;
+    bool saving;
 
     /// The reading model chosen in Settings.
     ModelSetup setup => setups[settings.Reader];
@@ -168,7 +169,7 @@ sealed class MainWindow : Window
                 runningView!.Update(run);
                 break;
             case Conversion.Phase.Finished finished:
-                Show(Screen.Finished, () => new ResultView(finished, OpenBook, ShowInExplorer, ChoosePdf));
+                Show(Screen.Finished, () => new ResultView(finished, OpenBook, ShowInExplorer, SaveAs, ChoosePdf));
                 break;
             case Conversion.Phase.Failed failed:
                 Show(Screen.Failed, () => new DropWell(FailedPrompt(failed), targeted: false));
@@ -285,6 +286,43 @@ sealed class MainWindow : Window
     {
         try { Process.Start(new ProcessStartInfo(epub) { UseShellExecute = true }); }
         catch (Win32Exception) { ShowInExplorer(epub); }
+    }
+
+    /// Saves the finished book as text too. The dialog's own list chooses the format.
+    async void SaveAs(Conversion.Phase.Finished finished)
+    {
+        if (saving) return;  // a fast double click would open two dialogs
+        saving = true;
+        string path = "";
+        try
+        {
+            var picker = new FileSavePicker(AppWindow.Id)
+            {
+                SuggestedFolder = Path.GetDirectoryName(Path.GetFullPath(finished.Pdf)),
+                SuggestedFileName = Path.GetFileNameWithoutExtension(finished.Pdf),
+                DefaultFileExtension = ".txt",
+            };
+            picker.FileTypeChoices.Add("Plain Text", [".txt"]);
+            picker.FileTypeChoices.Add("Markdown", [".md"]);
+            if (await picker.PickSaveFileAsync() is not { } file) return;
+            path = file.Path;
+            TextExport.Write(finished.Result, TextExport.FormatFor(path), path);
+        }
+        catch (Exception e)
+        {
+            await new ContentDialog
+            {
+                XamlRoot = Content.XamlRoot,
+                Title = path.Length == 0 ? "Couldn’t Save the Book" : $"Couldn’t Save “{Path.GetFileName(path)}”",
+                // .NET says only "Access to the path is denied", also for a file another app has open.
+                Content = e is UnauthorizedAccessException
+                    ? "The file may be open in another app, or you may not have permission to save here."
+                    : e.Message,
+                CloseButtonText = "OK",
+                DefaultButton = ContentDialogButton.Close,
+            }.ShowAsync();
+        }
+        finally { saving = false; }
     }
 
     static void ShowInExplorer(string path) => Process.Start("explorer.exe", $"/select,\"{path}\"");

@@ -536,7 +536,8 @@ sealed partial class RunningView : Grid
 /// The finished book: cover, title, counts and actions beside its table of contents.
 sealed partial class ResultView : Grid
 {
-    public ResultView(Conversion.Phase.Finished finished, Action<string> open, Action<string> showInExplorer, Action convertAnother)
+    public ResultView(Conversion.Phase.Finished finished, Action<string> open, Action<string> showInExplorer,
+                      Action<Conversion.Phase.Finished> saveAs, Action convertAnother)
     {
         var result = finished.Result;
         ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(320) });
@@ -592,10 +593,13 @@ sealed partial class ResultView : Grid
         Ui.FocusWhenLoaded(openButton);
         var explorer = new Button { Content = "Show in Explorer", HorizontalAlignment = HorizontalAlignment.Stretch };
         explorer.Click += (_, _) => showInExplorer(result.Output);
+        var save = new Button { Content = "Save As…", HorizontalAlignment = HorizontalAlignment.Stretch };
+        save.Click += (_, _) => saveAs(finished);
+        ToolTipService.SetToolTip(save, "Save the book as plain text or Markdown too.");
         var another = new Button { Content = "Convert Another…", HorizontalAlignment = HorizontalAlignment.Stretch };
         another.Click += (_, _) => convertAnother();
         // One button a row: side by side, "Convert Another…" was cut off in 272 px. The cover is
-        // small enough for the column to fit the window's default height.
+        // small enough for the column to fit the window's default height with a one-line title.
         var actions = new StackPanel
         {
             Spacing = 8,
@@ -604,6 +608,7 @@ sealed partial class ResultView : Grid
             {
                 openButton,
                 explorer,
+                save,
                 another,
                 new TextBlock { Text = $"Converted in {Ui.Duration(finished.Duration)}", Style = Styles.Get("SecondaryCaption"), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) },
             },
