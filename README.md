@@ -101,6 +101,11 @@ tested yet) or another compatible service.
   you to accept or ignore.
 - **You can undo any change**, or all of them. The EPUB and the text you save
   always match what you chose.
+- **You can stop and continue later.** Barg saves each page as it's checked and
+  each choice you make, so closing the app or a crash doesn't mean paying
+  again. At most the few pages being checked at that moment are lost. The
+  review, with the book's text, is saved only on your computer until you
+  remove it.
 - **Your key stays on your computer**, in the macOS Keychain or Windows
   Credential Manager.
 

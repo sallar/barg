@@ -781,6 +781,8 @@ finished book ─► each page's text, lines numbered ─► the chosen service
   temporary problems. A wrong key, no credit, a reached limit or several failed
   pages in a row end the run. Pages that weren't checked are counted in the
   review, and Try Again sends only those.
+- **A review is saved as it happens**, so closing Barg or a crash doesn't cost
+  another run: see [Saved reviews](#saved-reviews).
 - **Keys** are stored per service in the macOS Keychain and in Windows
   Credential Manager (`CredentialStore.cs`), on that computer only. They never
   go into the preferences, `settings.json`, logs or error messages.
@@ -792,12 +794,46 @@ finished book ─► each page's text, lines numbered ─► the chosen service
 | Requests, answers, errors | `AIService.swift` | `AIService.cs` |
 | Checking and placing changes, review | `AIChanges.swift` | `AIChanges.cs` |
 | Pages at once, retries | `AIFixer.swift` | `AIFixer.cs` |
+| Saving and continuing a review | `SavedReview.swift` | `SavedReview.cs` |
 | Choosing a service | `AIServiceView.swift`, `AISetup.swift` | `AIServiceDialog.cs`, `AISetup.cs` |
 | Confirmation, progress, review | `FixView.swift` | `FixViews.cs` |
 
-Both apps' tests read `Fixtures/ai.json`, so a rule changed in one app fails
-in the other until it follows. They use made-up answers in each service's
-format and never call a service.
+Both apps' tests read `Fixtures/ai.json` and `Fixtures/review.jsonl`, so a rule
+changed in one app fails in the other until it follows. They use made-up
+answers in each service's format and never call a service.
+
+### Saved reviews
+
+Each book has one file, in `~/Library/Application Support/Barg/Reviews/` or
+`%LOCALAPPDATA%\Barg\Reviews\`, in the same format. It holds the book's text,
+so it stays on that computer, and it never holds a key. The start screen lists
+the files under **AI Reviews** until the reader removes them, and opening the
+same PDF again offers to continue.
+
+The file is JSON Lines and only ever added to, one line at a time, each flushed
+to disk:
+
+```
+{"book":{…}}                      the PDF and EPUB, and the PDF's size and hash
+{"pages":[…],"corrections":[…]}   the text as read, before any AI change
+{"run":{"model":…,"startsOver":…}}
+{"page":4,"changes":[…],"cost":…} one line per checked page
+{"cost":…}                        paid for, but no page came of it
+{"applied":[…]}                   the changes in the book after each decision
+{"isInBook":true}                 the EPUB matches
+{"pdf":…,"epub":…}                the files were moved
+```
+
+- **A crash is the same as Stop.** The pages that are in the file are kept, and
+  the others count as not checked, so **Check Them…** sends only those. What is
+  lost is at most the ten pages being asked about at that moment.
+- **Continuing sends nothing.** It reads the file, and writes the EPUB again only
+  if the last line about it isn't `isInBook` or the EPUB is gone.
+- **Run Again replaces a review only when its first page is done**, so a run that
+  fails at once doesn't cost the reader the old one.
+- A line that was cut off or isn't known is skipped. A file that can't be read,
+  or has a newer `version`, is left alone and not listed. Raise `version` only
+  for a change that older apps would read wrongly.
 
 ### Where the numbers come from
 
@@ -829,8 +865,8 @@ From a test on 2 January 2027, run with the Python prototype:
   the actual cost was 0.45 to 2.58 times the estimate, so the app calls it an
   estimate, rounds it, and shows the actual cost from the tokens the service
   reports afterwards.
-- **Time** is the measured median for one page divided by ten pages at once.
-  Ten at once was never timed, and the image check isn't included.
+- **Time** is the measured median for one page divided by ten pages at once. The
+  image check isn't included.
 - For an open book the app uses that book's text length and the model that read
   it. In Settings it shows 300 pages of 1,712 characters, the test pages'
   average, as a range over both reading models, so that it doesn't compare
@@ -860,21 +896,28 @@ and 23 times Luna's cost, and are left out. Local models were worse: Gemma 4
 
 ### What was checked
 
-With a stand-in service on this computer and a generated book, never with a
-real service:
+One real run, on 2 January 2027: the Mac app's code sent a generated 30-page
+book to OpenAI (GPT-6 Luna). All 31 requests succeeded in 46 seconds, and it
+cost $0.066 against an estimate of $0.06. Everything else was with a stand-in
+service on this computer and generated books:
 
-- **Mac:** the tests (45 in 5 suites), and in the app: choosing a service,
+- **Mac:** the tests (51 in 5 suites), and in the app: choosing a service,
   confirming, progress, stopping, reviewing, accepting, undoing one and all,
   putting fixes back, trying again after failed pages, a wrong key, and the
   corrected text in the saved EPUB, in light and dark.
-- **Windows 11 ARM64 (VM):** the tests (79 on the Windows target: 78 passed,
-  and the Ketab conversion test was skipped as its model wasn't found there),
+- **Windows 11 ARM64 (VM):** the tests (86 on the Windows target: 84 passed, and
+  the two that read the synthetic book were skipped as it wasn't there),
   and in the app the same steps except stopping and putting fixes back, plus no
   credit, rate limits, removing a key, the smallest window, and Save As… plain
   text with the fixes in it. The book was read with Bina.
-- **Not checked:** the Mac app's button for removing a key, a real service with
-  these apps (the request formats follow
-  the providers' documents, and Gemini was never called at all), Windows on
+- **Saved reviews, both apps:** ended by force after 12 of 30 pages, opened again,
+  continued, and the rest checked. The stand-in service counted the requests:
+  the second run sent only the 18 missing pages, and continuing sent none. Also
+  undone changes after a restart, the question when the same PDF is opened, a
+  missing PDF, removing a review, the smallest window, and dark mode.
+- **Not checked:** the Mac app's button for removing a key, Anthropic or Gemini
+  from these apps, any real service from the Windows app (the request formats
+  follow the providers' documents), a full disk while a review is saved, Windows on
   x64 or Windows 10, Ketab with this feature in the Windows app, high contrast,
   screen readers, and a Windows build made by `build-release.ps1` or CI.
 
